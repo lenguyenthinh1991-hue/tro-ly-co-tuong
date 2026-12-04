@@ -84,13 +84,17 @@ jobs:
           cp stockfish-out/libstockfish.so chess/src/main/jniLibs/arm64-v8a/
           file chess/src/main/jniLibs/arm64-v8a/libstockfish.so || true
 
+      - name: Assemble FM26 web panel
+        run: python3 fm/web/build.py
+
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug :chess:assembleDebug :sudoku:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug :chess:assembleDebug :sudoku:assembleDebug :fm:assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk TroLyCoTuong.apk
           cp chess/build/outputs/apk/debug/chess-debug.apk TroLyCoVua.apk
           cp sudoku/build/outputs/apk/debug/sudoku-debug.apk TroLySudoku.apk
+          cp fm/build/outputs/apk/debug/fm-debug.apk TroLyFM.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -99,14 +103,16 @@ jobs:
             TroLyCoTuong.apk
             TroLyCoVua.apk
             TroLySudoku.apk
+            TroLyFM.apk
 
       - name: Publish APK to Releases (direct download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Trợ lý Cờ Tướng, Cờ Vua & Sudoku (bản mới nhất)
+          name: Trợ lý Cờ Tướng, Cờ Vua, Sudoku & FM26 (bản mới nhất)
           files: |
             TroLyCoTuong.apk
             TroLyCoVua.apk
             TroLySudoku.apk
+            TroLyFM.apk
           make_latest: true

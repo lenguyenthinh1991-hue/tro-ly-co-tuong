@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Trợ lý FM26</title>
+<style>
+:root{--bg:#12131a;--card:#1c1e28;--line:#2b2e3b;--fg:#e8e9ef;--mut:#9aa0b3;--acc:#8b5cf6;--good:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#38bdf8}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+header{position:sticky;top:0;background:var(--bg);z-index:2;padding:8px 10px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;font-size:13px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.on{border-color:var(--good);color:var(--good)}
+nav{display:flex;gap:2px;margin-top:8px;overflow-x:auto}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:6px 9px;white-space:nowrap}
+nav button.sel{color:var(--fg);border-bottom-color:var(--acc)}
+main{padding:10px}
+.st{color:var(--mut);font-size:12px;margin:6px 0 0}
+h2{font-size:16px;margin:4px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--info);border-radius:10px;padding:8px 10px;margin:0 0 8px}
+.card.good{border-left-color:var(--good)}.card.warn{border-left-color:var(--warn)}.card.bad{border-left-color:var(--bad)}
+.card h3{font-size:14px;margin:0 0 4px}
+.card ul{margin:0;padding-left:16px}.card li{margin:3px 0}
+.muted{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:4px 3px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mut);font-weight:500}
+.pill{display:inline-block;padding:0 6px;border-radius:9px;font-size:11px;background:#2b2e3b;margin-left:3px}
+.log{font-size:12px;color:var(--mut)}
+</style></head>
+<body>
+<header>
+  <div class="row">
+    <button id="bCap" class="pri" onclick="UI.cap()">Bật đọc màn hình</button>
+    <button id="bRead" class="pri" onclick="UI.read()">📷 Đọc màn hình này</button>
+    <button id="bAuto" onclick="UI.auto()">Tự đọc: tắt</button>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main id="main"></main>
+<script>/*BRAIN*/</script>
+<script>
+(function () {
+  'use strict';
+  var A = window.Android || null;
+  var esc = FM.esc, fm$ = FM.fmtMoney;
+  var TABS = [['screen', 'Màn hình'], ['team', 'Đội'], ['transfer', 'Chuyển nhượng'], ['finance', 'Tài chính'], ['data', 'Dữ liệu']];
+  var tab = 'screen', last = null, capturing = false, busy = false;
+
+  function call(m) { try { return A && A[m] ? A[m].apply(A, [].slice.call(arguments, 1)) : null; } catch (e) { return null; } }
+  function cardHtml(c) {
+    if (!c) return '';
+    return '<div class="card ' + (c.tone || 'info') + '"><h3>' + c.h + '</h3>' +
+      (c.items && c.items.length ? '<ul>' + c.items.map(function (i) { return '<li>' + i + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+  }
+  function cards(list) { return (list || []).map(cardHtml).join(''); }
+
+  function renderNav() {
+    document.getElementById('nav').innerHTML = TABS.map(function (t) {
+      return '<button class="' + (t[0] === tab ? 'sel' : '') + '" onclick="UI.tab(\'' + t[0] + '\')">' + t[1] + '</button>';
+    }).join('');
+  }
+  function renderButtons() {
+    var cap = document.getElementById('bCap'), rd = document.getElementById('bRead'), au = document.getElementById('bAuto');
+    cap.style.display = capturing ? 'none' : '';
+    rd.style.display = capturing ? '' : 'none';
+    au.style.display = capturing ? '' : 'none';
+    var on = !!call('isAutoRead');
+    au.textContent = 'Tự đọc: ' + (on ? 'bật' : 'tắt');
+    au.className = on ? 'on' : '';
+    rd.textContent = busy ? '⏳ Đang đọc…' : '📷 Đọc màn hình này';
+  }
+
+  var V = {};
+  V.screen = function () {
+    if (!last) {
+      var help = [
+        '1. Bấm <b>Bật đọc màn hình</b> và cho phép ghi màn hình (chỉ lần đầu mỗi phiên).',
+        '2. Mở màn hình trong game cần tư vấn, bấm bong bóng ⚽ rồi bấm <b>📷 Đọc màn hình này</b> — bảng sẽ thu lại, chụp, rồi hiện lời khuyên.',
+        '3. Bật <b>Tự đọc</b> để app tự phân tích mỗi khi màn hình game đổi; bong bóng hiện "!" khi có lời khuyên mới.',
+        'Nên đọc trước: Club Squad (kéo hết danh sách), Team Report → Summary và Hierarchy, Medical Centre, Club Finances, hồ sơ các cầu thủ chính.'
+      ];
+      if (A && !call('hasReader')) help.unshift('⚠️ Không tải được bộ đọc chữ (ML Kit).');
+      return '<h2>Hướng dẫn</h2>' + cardHtml({ h: 'Cách dùng', tone: 'info', items: help });
+    }
+    return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + cards(last.cards);
+  };
+  V.team = function () {
+    var s = FM.load();
+    var ps = FM.ourPlayers().filter(function (p) { return !p.loanOut; });
+    var inj = (s.medical || {}).injuries || {}, risk = (s.medical || {}).risk || {};
+    var rows = ps.map(function (p) {
+      var br = FM.bestRoles(p.attrs || {})[0];
+      var fl = [];
+      if (inj[p.key]) fl.push('🩹');
+      else if (risk[p.key] && /at risk|high/i.test(risk[p.key].a || '')) fl.push('⚠️');
+      if (p.needUpgrade) fl.push('⬆️');
+      if (p.pa != null && p.ca != null && p.pa > p.ca) fl.push('📈');
+      return { p: p, br: br, fl: fl };
+    }).sort(function (a, b) { return (b.br ? b.br.score : 0) - (a.br ? a.br.score : 0); });
+    var html = '<h2>Đội ' + esc(s.club || '') + ' <span class="pill">' + ps.length + ' người</span></h2>';
+    html += cardHtml(FM.squadCoverageCard());
+    if (rows.length) {
+      html += '<div class="card"><h3>Cầu thủ</h3><table><tr><th>Tên</th><th>Vị trí</th><th>Vai trò hợp nhất</th><th></th></tr>' + rows.map(function (r) {
+        return '<tr onclick="UI.player(\'' + r.p.key + '\')"><td>' + esc(r.p.name) + '</td><td>' + esc(r.p.pos || '') + '</td><td>' +
+          (r.br ? esc(r.br.role.name) + ' <b>' + r.br.score.toFixed(1) + '</b>' : '<span class="muted">chưa có chỉ số</span>') + '</td><td>' + r.fl.join('') + '</td></tr>';
+      }).join('') + '</table><div class="muted">🩹 chấn thương · ⚠️ rủi ro · ⬆️ cần nâng cấp · 📈 còn phát triển. Chạm tên để xem chi tiết.</div></div>';
+    }
+    var h = (s.team || {}).hierarchy;
+    if (h && h.leaders && h.leaders.length) html += cardHtml({ h: 'Thủ lĩnh', tone: 'info', items: [h.leaders.map(function (k) { return esc((s.players[k] || {}).name || k); }).join(', ')] });
+    return html;
+  };
+  V.transfer = function () {
+    var s = FM.load();
+    var html = '<h2>Chuyển nhượng</h2>' + cards(FM.briefCards());
+    var t = Object.keys(s.targets || {}).map(function (k) { return s.players[k]; }).filter(Boolean);
+    if (t.length) {
+      html += '<h2>Mục tiêu đã scout</h2>' + t.map(function (p) {
+        var c = FM.transferVerdict(p, s.finance || {});
+        c.h = esc(p.name) + ' (' + esc(p.pos || '?') + ') — ' + c.h;
+        return cardHtml(c);
+      }).join('');
+    }
+    html += cardHtml({ h: 'Quy trình mua người', tone: 'info', items: [
+      '<b>Search</b>: Positions (vị trí + vai trò + chân thuận) → Attributes (template + chỉ số tối thiểu) → General (tuổi, giá, Interested Only).',
+      '<b>Scout</b> vài người, so sánh trong tab này.',
+      '<b>Enquiry</b> để hỏi giá → trả thấp 1 lần → tăng lên gần giá họ nêu; dùng Sell-on %, trao đổi cầu thủ dư.',
+      '<b>Lương</b>: trong trần → trả thấp hơn chút; vượt ≤30% → trả trần + lót tay + điều khoản giải phóng; vượt nhiều → thử 1 lần rồi chuyển người khác.',
+      'Mất người dài hạn: ưu tiên <b>người sẵn có</b> → <b>mượn</b> (rẻ, dùng quỹ lương dư) → <b>mua</b> khi ngân sách cho phép.'
+    ] });
+    return html;
+  };
+  V.finance = function () {
+    var f = FM.load().finance || {};
+    var items = [
+      'Ngân sách chuyển nhượng: <b>' + fm$(f.transferBudget) + '</b>',
+      'Quỹ lương: ' + fm$(f.wageBudget) + '/tuần · đang trả ' + fm$(f.wageTotal) + '/tuần',
+      'Trần lương mỗi cầu thủ: ' + fm$(f.maxWage) + '/tuần',
+      f.regPosition ? 'Luật tài chính: ' + esc(f.regPosition) : null,
+      f.updated ? '<span class="muted">Cập nhật: ' + new Date(f.updated).toLocaleString('vi-VN') + '</span>' : '<span class="muted">Mở Club Finances và bấm 📷.</span>'
+    ];
+    return '<h2>Tài chính</h2>' + cardHtml({ h: 'Tổng quan', tone: 'info', items: items.filter(Boolean) }) +
+      cardHtml({ h: 'Nguyên tắc', tone: 'info', items: [
+        'Quỹ lương nên = tổng lương hiện tại + lương người định mua + 10%; phần còn lại dồn sang tiền mua người.',
+        'Đổi €1K lương/tuần ≈ €52K tiền mua người (Adjust Budgets).',
+        'Muốn ký người đòi lương cao: kéo thanh về phía lương đến điểm thấp nhất mà Maximum Wage ≥ mức đòi.'
+      ] });
+  };
+  V.data = function () {
+    var s = FM.load();
+    return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
+      'CLB: ' + esc(s.club || '—'), 'Cầu thủ: ' + Object.keys(s.players).length,
+      'Vai trò đã học từ game: ' + Object.keys(s.roles || {}).length
+    ] }) + '<div class="card"><h3>Nhật ký</h3><div class="log">' + (s.log || []).slice(0, 15).map(function (l) {
+      return new Date(l.t).toLocaleTimeString('vi-VN') + ' — ' + esc(l.m);
+    }).join('<br>') + '</div></div>' +
+      '<div class="row"><button onclick="UI.reset()">Xoá toàn bộ dữ liệu (mùa giải mới / save khác)</button></div>';
+  };
+
+  function render() {
+    renderNav(); renderButtons();
+    var m = document.getElementById('main');
+    try { m.innerHTML = V[tab](); } catch (e) { m.innerHTML = cardHtml({ h: 'Lỗi', tone: 'bad', items: [esc(String(e))] }); }
+  }
+
+  window.UI = {
+    tab: function (t) { tab = t; render(); window.scrollTo(0, 0); },
+    cap: function () { call('startCapture'); },
+    read: function () { if (busy) return; busy = true; renderButtons(); call('readScreen'); setTimeout(function () { busy = false; renderButtons(); }, 8000); },
+    auto: function () { call('setAutoRead', !call('isAutoRead')); renderButtons(); },
+    player: function (k) {
+      var p = FM.load().players[k]; if (!p) return;
+      last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
+    },
+    reset: function () {
+      if (!UI._arm) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }
+      if (Date.now() - UI._arm > 3000) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }
+      UI._arm = 0; FM.reset(); last = null; render(); call('toast', 'Đã xoá dữ liệu');
+    }
+  };
+
+  var ctx = { sample: function (rects) { var r = call('sample', JSON.stringify(rects)); try { return r ? JSON.parse(r) : null; } catch (e) { return null; } } };
+  var lastSig = '';
+  window.onOcr = function (json, auto) {
+    busy = false;
+    if (!json) { if (!auto) { last = { id: 'none', title: 'Không đọc được', cards: [{ h: 'Lỗi đọc chữ', tone: 'bad', items: ['Thử lại sau vài giây.'] }] }; tab = 'screen'; render(); } else renderButtons(); return; }
+    var o = typeof json === 'string' ? JSON.parse(json) : json;
+    var r = FM.analyze(o, ctx);
+    if (auto) {
+      if (r.id === 'unknown' || r.id === 'none') return;
+      var sig = r.id + '|' + r.cards.map(function (c) { return c.h; }).join('|');
+      if (sig === lastSig) return;
+      lastSig = sig;
+      var important = r.cards.some(function (c) { return c.tone === 'warn' || c.tone === 'bad'; });
+      if (important || r.id !== (last && last.id)) call('setBubbleText', '!');
+    }
+    last = r;
+    if (!auto || tab === 'screen') { tab = 'screen'; }
+    render();
+  };
+  window.onCaptureState = function (on) { capturing = !!on; render(); };
+  capturing = !!call('isCapturing');
+  render();
+})();
+</script>
+</body></html>

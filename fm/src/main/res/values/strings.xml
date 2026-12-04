@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trợ lý FM26</string>
+    <string name="a11y_label">Trợ lý FM26</string>
+    <string name="bubble_glyph">⚽</string>
+    <string name="a11y_desc">Trợ lý FM26 không dùng quyền trợ năng.</string>
+    <string name="game_noun">Football Manager 26</string>
+    <string name="go_desc">không dùng trong app này</string>
+    <bool name="fm_mode">true</bool>
+</resources>

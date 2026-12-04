@@ -39,7 +39,16 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("Bấm \"Bật bong bóng\" rồi mở " + getString(R.string.game_noun) + " bạn đang chơi.\n\n"
+        int fmId = getResources().getIdentifier("fm_mode", "bool", getPackageName());
+        boolean fm = fmId != 0 && getResources().getBoolean(fmId);
+        if (fm) info.setText("Bấm \"Bật bong bóng\" rồi mở Football Manager 26.\n\n"
+                + "• Chạm bong bóng để mở bảng trợ lý, bấm \"Bật đọc màn hình\" và cho phép ghi màn hình.\n"
+                + "• Ở màn hình nào trong game, chạm bong bóng → \"📷 Đọc màn hình này\" để nhận phân tích tiếng Việt.\n"
+                + "• Bật \"Tự đọc\" để app tự đọc mỗi khi màn hình đổi và ghi nhớ dữ liệu đội bóng (bong bóng hiện dấu ! khi có lời khuyên mới).\n"
+                + "• Mọi thứ chạy offline trên máy, app không chạm vào game.\n"
+                + "• Nút ⇔ đổi độ rộng bảng, — thu lại, ✕ tắt.\n\n"
+                + "Lần đầu, Android sẽ hỏi quyền \"Hiển thị trên ứng dụng khác\". Hãy bật quyền này rồi quay lại.");
+        else info.setText("Bấm \"Bật bong bóng\" rồi mở " + getString(R.string.game_noun) + " bạn đang chơi.\n\n"
                 + "• Chạm bong bóng để mở bảng phân tích.\n"
                 + "• Kéo bong bóng để đổi chỗ.\n"
                 + "• Nút — để thu lại thành bong bóng, nút ⇕ để đổi chiều cao bảng, nút ✕ để tắt.\n\n"

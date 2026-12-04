@@ -27,9 +27,18 @@ class ScreenWatcher {
         void onSnapshot(String base64Jpeg);
 
         void onStopped();
+
+        /** Auto-read mode: the screen changed and settled; a cropped copy of the frame. */
+        default void onAutoFrame(Bitmap frame) {
+        }
     }
 
-    private static final float SCALE = 0.5f;
+    private static final float SCALE_DEFAULT = 0.5f;
+    float scale = SCALE_DEFAULT;
+    volatile boolean autoRead = false;
+    private int[] sigPrev, sigStable;
+    private long lastAuto = 0;
+    private static final long AUTO_MIN_MS = 2500;
     private static final long INTERVAL_MS = 450;
 
     private final Listener listener;
@@ -65,8 +74,8 @@ class ScreenWatcher {
     void start(MediaProjection mp, int realW, int realH, int dpi) {
         stop();
         projection = mp;
-        imgW = Math.max(1, (int) (realW * SCALE));
-        imgH = Math.max(1, (int) (realH * SCALE));
+        imgW = Math.max(1, (int) (realW * scale));
+        imgH = Math.max(1, (int) (realH * scale));
         thread = new HandlerThread("screen-watch");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -93,7 +102,7 @@ class ScreenWatcher {
                 fresh = true;
             }
         }, handler);
-        display = projection.createVirtualDisplay("troly-cotuong", imgW, imgH, Math.max(1, (int) (dpi * SCALE)),
+        display = projection.createVirtualDisplay("troly-cotuong", imgW, imgH, Math.max(1, (int) (dpi * scale)),
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
         running = true;
         handler.postDelayed(tick, INTERVAL_MS);
@@ -140,13 +149,15 @@ class ScreenWatcher {
                 long now = SystemClock.uptimeMillis();
                 if (snapshotAt > 0 && now >= snapshotAt && last != null) {
                     snapshotAt = 0;
-                    snapshot = last.copy(Bitmap.Config.ARGB_8888, false);
+                    snapshot = cropped(last);
                     listener.onSnapshot(encodeJpeg(snapshot));
                 } else if (last != null && grid != null && processAllowed && snapshotAt == 0
                         && (got || now - lastSent >= RESEND_MS)) {
                     // re-send even when the screen is static, so a move that ended an animation is confirmed
                     lastSent = now;
                     listener.onFeatures(computeFeatures(last, imgW, imgH, grid, exclude));
+                } else if (autoRead && last != null && processAllowed && snapshotAt == 0) {
+                    checkAuto(now);
                 }
             } catch (Exception ignored) {
             }
@@ -177,6 +188,47 @@ class ScreenWatcher {
         } finally {
             im.close();
         }
+    }
+
+    /** Copy of the frame without the row padding some devices add. */
+    private Bitmap cropped(Bitmap src) {
+        int w = Math.min(imgW, src.getWidth()), h = Math.min(imgH, src.getHeight());
+        return Bitmap.createBitmap(src, 0, 0, w, h).copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    Bitmap snapshotBitmap() {
+        return snapshot;
+    }
+
+    /** Coarse 32x16 luminance signature; a frame is handed over once it changed and then stayed still. */
+    private void checkAuto(long now) {
+        int gw = 32, gh = 16;
+        int w = Math.min(imgW, last.getWidth()), h = Math.min(imgH, last.getHeight());
+        int[] sig = new int[gw * gh];
+        for (int y = 0; y < gh; y++) {
+            for (int x = 0; x < gw; x++) {
+                int c = last.getPixel((int) ((x + 0.5f) * w / gw), (int) ((y + 0.5f) * h / gh));
+                sig[y * gw + x] = (((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) / 1000;
+            }
+        }
+        boolean still = sigPrev != null && diff(sig, sigPrev) < 3;
+        sigPrev = sig;
+        if (!still) return;
+        if (sigStable != null && diff(sig, sigStable) < 6) return;
+        if (now - lastAuto < AUTO_MIN_MS) return;
+        sigStable = sig;
+        lastAuto = now;
+        listener.onAutoFrame(cropped(last));
+    }
+
+    private static int diff(int[] a, int[] b) {
+        int n = 0;
+        for (int i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 18) n++;
+        return n;
+    }
+
+    void resetAuto() {
+        sigStable = null;
     }
 
     private String encodeJpeg(Bitmap src) {

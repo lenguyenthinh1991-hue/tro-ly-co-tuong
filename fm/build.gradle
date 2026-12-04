@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'vn.cotuong.troly'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "vn.cotuong.fm"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['../shared/java', 'src/main/java']
+            res.srcDirs = ['../shared/res', 'src/main/res']
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Offline Latin text recognition (model bundled in the APK, no download needed)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

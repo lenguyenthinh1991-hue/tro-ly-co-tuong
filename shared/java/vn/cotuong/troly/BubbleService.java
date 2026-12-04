@@ -10,6 +10,8 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -62,6 +64,12 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
     private PikafishEngine pikafish;
     private float[] grid;
     private Notification notification;
+    private boolean fmMode = false;
+    private ScreenReader reader;
+    private volatile Bitmap readBitmap;
+    private boolean pendingRead = false;
+    private final float[] widths = {0.5f, 0.7f, 1f};
+    private int widthIdx = 0;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -74,6 +82,20 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         density = getResources().getDisplayMetrics().density;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         watcher = new ScreenWatcher(this);
+        int fmId = getResources().getIdentifier("fm_mode", "bool", getPackageName());
+        fmMode = fmId != 0 && getResources().getBoolean(fmId);
+        if (fmMode) {
+            watcher.scale = 1f;
+            heights[0] = 0.6f;
+            heights[1] = 0.8f;
+            heights[2] = 0.95f;
+            heightIdx = 2;
+            try {
+                reader = (ScreenReader) Class.forName("vn.cotuong.troly.FmReader").getDeclaredConstructor().newInstance();
+            } catch (Throwable t) {
+                reader = null;
+            }
+        }
         pikafish = new PikafishEngine(this, json -> main.post(() -> {
             if (web != null) web.evaluateJavascript("window.onPikafish&&window.onPikafish(" + json + ")", null);
         }));
@@ -167,6 +189,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             MediaProjection mp = mpm.getMediaProjection(code, data);
             if (mp == null) throw new IllegalStateException("projection null");
             DisplayMetrics m = realMetrics();
+            if (fmMode) watcher.autoRead = prefs().getBoolean("auto_read", false);
             watcher.start(mp, m.widthPixels, m.heightPixels, m.densityDpi);
             updateWatchRegions();
             Toast.makeText(this, "Đã bật theo dõi màn hình", Toast.LENGTH_SHORT).show();
@@ -191,10 +214,35 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
 
     @Override
     public void onSnapshot(String b64) {
+        if (fmMode) {
+            runReader(watcher.snapshotBitmap(), false);
+            return;
+        }
         main.post(() -> {
             expand();
             if (web != null) web.evaluateJavascript("window.onSnapshot&&window.onSnapshot('" + b64 + "')", null);
         });
+    }
+
+    @Override
+    public void onAutoFrame(Bitmap frame) {
+        if (fmMode) runReader(frame, true);
+    }
+
+    /** Text recognition on a captured frame; results go to the page as window.onOcr(json, auto). */
+    private void runReader(Bitmap bm, boolean auto) {
+        if (reader == null || bm == null) {
+            main.post(() -> {
+                if (!auto) expand();
+                if (web != null) web.evaluateJavascript("window.onOcr&&window.onOcr(null," + auto + ")", null);
+            });
+            return;
+        }
+        reader.read(bm, json -> main.post(() -> {
+            readBitmap = bm;
+            if (!auto) expand();
+            if (web != null) web.evaluateJavascript("window.onOcr&&window.onOcr(" + json + "," + auto + ")", null);
+        }));
     }
 
     @Override
@@ -277,6 +325,45 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         }
 
         @JavascriptInterface
+        public boolean hasReader() {
+            return reader != null;
+        }
+
+        /** Collapses the panel, waits for the game screen to show, then reads it. */
+        @JavascriptInterface
+        public void readScreen() {
+            main.post(() -> {
+                if (!watcher.isRunning()) return;
+                collapse();
+                watcher.requestSnapshot(900);
+            });
+        }
+
+        @JavascriptInterface
+        public void setAutoRead(boolean on) {
+            watcher.autoRead = on;
+            watcher.resetAuto();
+            prefs().edit().putBoolean("auto_read", on).apply();
+        }
+
+        @JavascriptInterface
+        public boolean isAutoRead() {
+            return watcher.autoRead;
+        }
+
+        /** Colour statistics of the last frame that was read. */
+        @JavascriptInterface
+        public String sample(String rectsJson) {
+            Bitmap bm = readBitmap;
+            if (reader == null || bm == null) return "[]";
+            try {
+                return reader.sample(bm, rectsJson);
+            } catch (Throwable t) {
+                return "[]";
+            }
+        }
+
+        @JavascriptInterface
         public boolean hasCapture() {
             return true;
         }
@@ -324,6 +411,11 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             watcher.grid = grid;
             prefs().edit().putString("grid", grid == null ? "" : g).apply();
             main.post(() -> showGo(hasSuggestion));
+        }
+
+        @JavascriptInterface
+        public boolean isFm() {
+            return fmMode;
         }
 
         @JavascriptInterface
@@ -490,6 +582,12 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
 
     private void showGo(boolean show) {
         if (goBtn == null) return;
+        if (fmMode) {
+            safeRemove(goBtn);
+            safeRemove(autoBtn);
+            updateWatchRegions();
+            return;
+        }
         positionGo();
         placeOverlay(goBtn, goLp, show && !expanded && hasSuggestion && !autoOn);
         placeOverlay(autoBtn, autoLp, !expanded && grid != null);
@@ -617,9 +715,14 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         title.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(title, new LinearLayout.LayoutParams(0, -1, 1f));
 
-        header.addView(headerBtn("⇕", v -> {
-            heightIdx = (heightIdx + 1) % heights.length;
-            panelLp.height = (int) (getResources().getDisplayMetrics().heightPixels * heights[heightIdx]);
+        header.addView(headerBtn(fmMode ? "⇔" : "⇕", v -> {
+            if (fmMode) {
+                widthIdx = (widthIdx + 1) % widths.length;
+                layoutFmPanel();
+            } else {
+                heightIdx = (heightIdx + 1) % heights.length;
+                panelLp.height = (int) (getResources().getDisplayMetrics().heightPixels * heights[heightIdx]);
+            }
             safeUpdate(panel, panelLp);
             updateWatchRegions();
         }));
@@ -665,6 +768,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                 PixelFormat.TRANSLUCENT);
         panelLp.gravity = Gravity.TOP | Gravity.START;
         panelLp.y = dp(24);
+        if (fmMode) layoutFmPanel();
 
         header.setOnTouchListener(new View.OnTouchListener() {
             float downY;
@@ -689,6 +793,26 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                 return false;
             }
         });
+    }
+
+    /** FM: the game is landscape, so the panel is a column on the right that can be widened. */
+    private void layoutFmPanel() {
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        boolean land = m.widthPixels > m.heightPixels;
+        float wf = land ? widths[widthIdx] : 1f;
+        panelLp.width = wf >= 1f ? WindowManager.LayoutParams.MATCH_PARENT : (int) (m.widthPixels * wf);
+        panelLp.x = wf >= 1f ? 0 : m.widthPixels - panelLp.width;
+        panelLp.height = (int) (m.heightPixels * (land ? 0.94f : heights[heightIdx]));
+        panelLp.y = land ? (int) (m.heightPixels * 0.03f) : dp(24);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (fmMode && panelLp != null) {
+            layoutFmPanel();
+            safeUpdate(panel, panelLp);
+        }
     }
 
     private TextView headerBtn(String label, View.OnClickListener l) {
