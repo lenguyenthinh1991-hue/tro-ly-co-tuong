@@ -42,7 +42,7 @@ th{color:var(--mut);font-weight:500}
   'use strict';
   var A = window.Android || null;
   var esc = FM.esc, fm$ = FM.fmtMoney;
-  var TABS = [['screen', 'Màn hình'], ['team', 'Đội'], ['transfer', 'Chuyển nhượng'], ['finance', 'Tài chính'], ['data', 'Dữ liệu']];
+  var TABS = [['screen', 'Màn hình'], ['tactic', 'Chiến thuật'], ['team', 'Đội'], ['transfer', 'Chuyển nhượng'], ['finance', 'Tài chính'], ['data', 'Dữ liệu']];
   var tab = 'screen', last = null, capturing = false, busy = false;
 
   function call(m) { try { return A && A[m] ? A[m].apply(A, [].slice.call(arguments, 1)) : null; } catch (e) { return null; } }
@@ -82,6 +82,10 @@ th{color:var(--mut);font-weight:500}
       return '<h2>Hướng dẫn</h2>' + cardHtml({ h: 'Cách dùng', tone: 'info', items: help });
     }
     return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + cards(last.cards);
+  };
+  V.tactic = function () {
+    var s = FM.load();
+    return '<h2>Đội hình &amp; chiến thuật ' + esc(s.club || '') + '</h2>' + cards(FM.planCards());
   };
   V.team = function () {
     var s = FM.load();

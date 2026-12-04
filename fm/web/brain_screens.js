@@ -1125,6 +1125,15 @@
       var cards = [card('Thông tin đối thủ', 'info', items)];
       if (adv.length) cards.push(card('Cách đánh đối thủ', 'good', adv));
       if (mis) cards.push(card('Kiểm tra chiến thuật của bạn', 'warn', [mis]));
+      if (FM.analyzeTeam) {
+        try {
+          var res = FM.analyzeTeam();
+          if (res.plans) {
+            var E = res.plans[4], A = res.plans[0];
+            cards.push(card('Ô E cho trận này: ' + E.title.replace('Dị: ', ''), 'good', ['<i>' + esc(E.why || '') + '</i>', 'Sơ đồ ' + b(E.xi.name) + ' · Clean Slate. Chi tiết từng mục ở tab Chiến thuật → Ô E.', 'Ô A (đá chính): ' + esc(A.style) + ' ' + esc(A.xi.name) + ' — đã chỉnh theo điểm yếu đối thủ.']));
+          }
+        } catch (e) {}
+      }
       cards.push(card('Trước khi vào trận', 'info', [
         'Kiểm tra Medical Centre: không xếp người "At risk", thể lực < 85%.',
         'Nên mở màn Tactics → Opposition (đội hình đối thủ) và bấm 📷 để app chỉ ra cánh nào họ dồn quân.'
@@ -1446,6 +1455,7 @@
       else if (diff === 0 && min >= 70) plan.push('Đang hoà phút ' + min + ' → nếu cần thắng, ' + b('Attacking') + ' 15 phút cuối; nếu hoà là đủ, giữ Balanced.');
     }
     if (head.length || plan.length) cards.push(card('Tình hình', 'info', head.concat(plan)));
+    if (FM.matchPlanCards) { try { cards = cards.concat(FM.matchPlanCards(m)); } catch (e) {} }
     // stats
     var st = m.stats;
     if (st) {
