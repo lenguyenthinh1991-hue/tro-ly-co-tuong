@@ -37,3 +37,11 @@ Từ bản 1.2, app Trợ lý Cờ Tướng dùng [Pikafish](https://github.com/
 ## Engine Stockfish (app cờ vua)
 
 Từ bản 1.2, app Trợ lý Cờ Vua dùng [Stockfish](https://github.com/official-stockfish/Stockfish) để tính nước tốt nhất, theo cùng cách như Pikafish ở trên: workflow build Stockfish cho Android arm64 từ commit `SF_COMMIT`, tải mạng NNUE, rồi đóng vào APK dưới dạng `libstockfish.so` (mạng NNUE đã nhúng sẵn trong file chạy). Stockfish phát hành theo giấy phép GNU GPL v3.
+
+## Trợ lý Sudoku
+
+Module `sudoku` (APK `TroLySudoku.apk`) dùng chung bong bóng, ghi màn hình và Trợ năng với hai app cờ.
+
+- Giải từng bước theo kỹ thuật người giải: ô cuối cùng, chỉ một chỗ, ô chỉ còn một số, khóa theo khối/hàng/cột, nhóm cặp/bộ ba/bộ bốn (lộ và ẩn), X-Wing, Swordfish, Jellyfish, XY-Wing, XYZ-Wing. Khi các kỹ thuật này chưa đủ thì dùng thử và loại trừ. Mỗi gợi ý kèm các bước suy luận cần thiết.
+- Đọc đề: căn chỉnh bằng hai góc lưới (và nút số 1, 9 nếu muốn tự điền). Ảnh từng ô được so với mẫu chữ số dựng sẵn, sau lần căn chỉnh đầu thì học thêm kiểu chữ của app. Số nháp nhỏ được bỏ qua.
+- Báo số trùng, lưới vô nghiệm và chỉ ra ô nhiều khả năng điền sai.

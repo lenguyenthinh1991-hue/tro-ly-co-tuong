@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "TroLyCoTuong"
-include ':app', ':chess'
+include ':app', ':chess', ':sudoku'

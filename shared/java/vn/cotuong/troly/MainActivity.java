@@ -39,11 +39,11 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("Bấm \"Bật bong bóng\" rồi mở ứng dụng cờ bạn đang chơi.\n\n"
+        info.setText("Bấm \"Bật bong bóng\" rồi mở " + getString(R.string.game_noun) + " bạn đang chơi.\n\n"
                 + "• Chạm bong bóng để mở bảng phân tích.\n"
                 + "• Kéo bong bóng để đổi chỗ.\n"
                 + "• Nút — để thu lại thành bong bóng, nút ⇕ để đổi chiều cao bảng, nút ✕ để tắt.\n\n"
-                + "• Nút ▶ Đi cạnh bong bóng: app tự chạm đi nước đề xuất (cần bật Trợ năng \"" + getString(R.string.a11y_label) + "\").\n\n"
+                + "• Nút ▶ Đi cạnh bong bóng: " + getString(R.string.go_desc) + "; bật AUTO để app tự làm mà không cần bấm (cần bật Trợ năng \"" + getString(R.string.a11y_label) + "\").\n\n"
                 + "Lần đầu, Android sẽ hỏi quyền \"Hiển thị trên ứng dụng khác\". Hãy bật quyền này cho " + getString(R.string.app_name) + " rồi quay lại.");
         info.setTextSize(16);
         info.setTextColor(Color.parseColor("#4A4038"));
@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
         }
         Intent s = new Intent(this, BubbleService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
-        Toast.makeText(this, "Đã bật. Mở ứng dụng cờ của bạn nhé!", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Đã bật. Mở " + getString(R.string.game_noun) + " của bạn nhé!", Toast.LENGTH_SHORT).show();
         moveTaskToBack(true);
     }
 

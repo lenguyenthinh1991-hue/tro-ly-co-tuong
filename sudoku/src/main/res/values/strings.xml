@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trợ lý Sudoku</string>
+    <string name="a11y_label">Trợ lý Sudoku: tự điền số</string>
+    <string name="bubble_glyph">9</string>
+    <string name="a11y_desc">Cho phép Trợ lý Sudoku chạm vào màn hình để tự điền số gợi ý trong app Sudoku bạn đang chơi (khi bạn bấm nút Đi hoặc bật AUTO). App không đọc nội dung màn hình qua quyền này.</string>
+    <string name="game_noun">ứng dụng Sudoku</string>
+    <string name="go_desc">app tự chạm điền số gợi ý</string>
+</resources>

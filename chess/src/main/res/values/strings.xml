@@ -4,4 +4,6 @@
     <string name="a11y_label">Trợ lý Cờ Vua: tự đi quân</string>
     <string name="bubble_glyph">♞</string>
     <string name="a11y_desc">Cho phép Trợ lý Cờ Vua chạm vào màn hình để tự đi nước đề xuất trong app cờ bạn đang chơi. App chỉ chạm khi bạn bấm nút Đi, và không đọc nội dung màn hình qua quyền này.</string>
+    <string name="game_noun">ứng dụng cờ</string>
+    <string name="go_desc">app tự chạm đi nước đề xuất</string>
 </resources>

@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Trợ lý Sudoku</title>
+<style>
+:root{--bg:#f6f1e7;--panel:#fffdf8;--ink:#2b2520;--muted:#7a6f63;--line:#e4d9c6;--accent:#1f7a4d;--accent-ink:#fff;--warn:#c0392b;--chip:#f1e9da;
+  --cell:#fffdf8;--grid:#2b2520;--thin:#cdbfa8;--given:#2b2520;--user:#1d5fb4;--hl:#fff1b8;--place:#c8efd6;--bad:#f8d0cb;--sel:#dbe8fb}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1916;--panel:#26231f;--ink:#efe8dc;--muted:#a59a8b;--line:#3a352e;--accent:#3fae73;--accent-ink:#0f1a13;--chip:#332e28;
+  --cell:#26231f;--grid:#efe8dc;--thin:#4a443b;--given:#efe8dc;--user:#7fb2ff;--hl:#4a4020;--place:#1f4a33;--bad:#5a2520;--sel:#23344d}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{display:flex;align-items:center;gap:6px;padding:8px 10px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
+.top h1{font-size:16px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:6px 10px;font-size:14px;min-height:36px}
+.ib:active{transform:scale(.97)}
+.status{margin:8px 10px 0;padding:8px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap}
+.boardwrap{padding:8px 6px 0;display:flex;justify-content:center}
+#board{width:100%;max-width:min(480px,calc(100vh - 230px));height:auto;display:block;touch-action:manipulation;user-select:none}
+.pad{display:flex;gap:4px;justify-content:center;padding:8px 6px 0;flex-wrap:wrap}
+.pad button{width:calc((100% - 44px)/10);max-width:44px;height:42px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font-size:19px;font-weight:600;padding:0}
+.pad button.x{font-size:16px}
+.editbar{display:none;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px 10px 0}
+.editbar.on{display:flex}
+.panel{margin:8px 10px;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.panel h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.mv{font-size:20px;font-weight:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mv small{font-size:14px;font-weight:500;color:var(--muted)}
+.go{background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:8px 14px;font-weight:600;font-size:14px}
+.chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip);display:inline-flex;align-items:center;gap:4px}
+.muted{color:var(--muted);font-size:13px}
+.danger{color:var(--warn);font-weight:600}
+ol.steps{margin:6px 0 0;padding-left:20px}ol.steps li{margin:6px 0;cursor:pointer;border-radius:8px;padding:2px 4px}
+ol.steps li.on{background:var(--hl)}
+ol.steps b{display:block;font-size:13px}
+.note{margin:0 10px 18px;font-size:12px;color:var(--muted)}
+.modal{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:20}
+.modal.on{display:flex}
+.sheet{background:var(--panel);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px 20px;max-height:92vh;overflow:auto}
+.sheet h3{margin:0 0 10px;font-size:18px}
+.row{margin:12px 0}.row label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:70px;border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 6px}
+.seg button.on{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:600}
+.acts{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.acts button{flex:1;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.acts .pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222;color:#fff;padding:9px 14px;border-radius:10px;font-size:14px;display:none;z-index:30;max-width:90vw}
+#calWrapOuter{text-align:center;margin-top:8px}
+#calWrap{position:relative;display:inline-block;max-width:100%}
+#calImg{display:block;max-width:100%;max-height:66vh;width:auto;border-radius:8px}
+#calSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#calStep{font-weight:600;margin:4px 0}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Trợ lý Sudoku</h1>
+  <button class="ib" id="bCap" title="Đọc đề từ màn hình" hidden>📷</button>
+  <button class="ib" id="bUndo" title="Hoàn tác">↶ Lùi</button>
+  <button class="ib" id="bSet" title="Cài đặt / đề mới">⚙ Đề</button>
+</header>
+<div class="status" id="status"></div>
+<div class="boardwrap"><svg id="board" viewBox="0 0 362 362" aria-label="Lưới Sudoku"></svg></div>
+<div class="pad" id="pad"></div>
+<div class="editbar" id="editbar">
+  <button class="ib" id="eClear">Xóa hết</button>
+  <button class="ib" id="eDone" style="background:var(--accent);color:var(--accent-ink);border-color:var(--accent)">Xong</button>
+</div>
+<section class="panel" id="hintPanel"></section>
+<p class="note">Ô ghi theo (hàng, cột), đếm từ góc trên bên trái. Khối 3×3 đánh số 1–9 từ trái sang phải, từ trên xuống dưới. Số đậm là số đề cho sẵn, số xanh là số bạn đã điền.</p>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h3>Đề Sudoku</h3>
+    <div class="row"><label>Hiện số nháp (các số còn có thể điền vào ô trống)</label><div class="seg" id="sCands"><button data-v="1">Hiện</button><button data-v="0">Ẩn</button></div></div>
+    <div class="acts">
+      <button class="pri" id="mNew">Nhập đề mới</button>
+      <button id="mEdit">Sửa đề</button>
+      <button id="mReset">Xóa số đã điền</button>
+      <button id="mClose">Đóng</button>
+    </div>
+    <p class="muted" style="margin-top:12px">“Nhập đề mới” xóa lưới để bạn gõ các số cho sẵn. Nếu đã bật 📷, trợ lý tự đọc đề từ màn hình nên thường không cần gõ.</p>
+  </div>
+</div>
+<div class="modal" id="capModal">
+  <div class="sheet">
+    <h3>📷 Đọc đề từ màn hình</h3>
+    <p id="capState" class="muted"></p>
+    <ol class="muted" style="padding-left:18px;margin:8px 0">
+      <li>Bấm <b>Bật ghi màn hình</b> và chọn cho phép (toàn bộ màn hình).</li>
+      <li>Mở app Sudoku với một đề bất kỳ, rồi bấm <b>Căn chỉnh lưới</b>.</li>
+      <li>Chạm <b>góc ngoài trên bên trái</b> rồi <b>góc ngoài dưới bên phải</b> của lưới 9×9.</li>
+      <li>Để app tự điền số: chạm tiếp vào <b>nút số 1</b> rồi <b>nút số 9</b> trên bàn phím số của app Sudoku (hoặc bấm “Bỏ qua”).</li>
+      <li>Kiểm tra lưới trợ lý đọc được, sửa ô sai nếu có (chạm ô rồi chọn số), bấm <b>Xong</b>. Trợ lý sẽ học kiểu chữ số của app.</li>
+    </ol>
+    <div class="row"><label>Tự động đọc màn hình</label><div class="seg" id="sAuto"><button data-v="1">Bật</button><button data-v="0">Tắt</button></div></div>
+    <div class="acts">
+      <button class="pri" id="cStart">Bật ghi màn hình</button>
+      <button id="cCal">Căn chỉnh lưới</button>
+    </div>
+    <div class="acts"><button id="cStop">Tắt ghi màn hình</button><button id="cClose">Đóng</button></div>
+    <p class="muted" style="margin-top:10px">Mẹo: để bong bóng ở mép màn hình, ngoài lưới số. Khi bảng trợ lý đang mở mà che lưới, trợ lý tạm ngừng đọc màn hình.</p>
+  </div>
+</div>
+<div class="modal" id="calModal">
+  <div class="sheet">
+    <h3>Căn chỉnh lưới</h3>
+    <p id="calStep"></p>
+    <div id="calWrapOuter"><div id="calWrap"><img id="calImg" alt="Ảnh chụp màn hình"><svg id="calSvg"></svg></div></div>
+    <div class="acts"><button id="calRedo">Làm lại</button><button id="calSkip" hidden>Bỏ qua</button><button class="pri" id="calOk" disabled>Xác nhận</button><button id="calCancel">Hủy</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+// Step-by-step Sudoku solver with Vietnamese explanations.
+// Grid: array of 81 ints (0 = empty), index = r*9+c. Candidates: bitmask, bit d (1..9).
+function SudokuCore(){
+'use strict';
+var ROWS=[],COLS=[],BOXES=[],UNITS=[],PEERS=[],CELLUNITS=[];
+for(var i=0;i<9;i++){ROWS.push([]);COLS.push([]);BOXES.push([]);}
+for(var k=0;k<81;k++){var r=(k/9)|0,c=k%9,b=((r/3)|0)*3+((c/3)|0);ROWS[r].push(k);COLS[c].push(k);BOXES[b].push(k);}
+// unit objects: kind 'box'|'row'|'col', idx 0..8
+for(i=0;i<9;i++)UNITS.push({kind:'box',idx:i,cells:BOXES[i]});
+for(i=0;i<9;i++)UNITS.push({kind:'row',idx:i,cells:ROWS[i]});
+for(i=0;i<9;i++)UNITS.push({kind:'col',idx:i,cells:COLS[i]});
+for(k=0;k<81;k++){var set={};var r=(k/9)|0,c=k%9,b=((r/3)|0)*3+((c/3)|0);
+  ROWS[r].concat(COLS[c],BOXES[b]).forEach(function(q){if(q!==k)set[q]=1;});
+  PEERS.push(Object.keys(set).map(Number));CELLUNITS.push([UNITS[b],UNITS[9+r],UNITS[18+c]]);}
+function rowOf(k){return (k/9)|0;}function colOf(k){return k%9;}function boxOf(k){return ((k/27)|0)*3+(((k%9)/3)|0);}
+function bits(m){var o=[];for(var d=1;d<=9;d++)if(m&(1<<d))o.push(d);return o;}
+function pc(m){var n=0;while(m){m&=m-1;n++;}return n;}
+// ---------- names (Vietnamese) ----------
+function cn(k){return '('+(rowOf(k)+1)+','+(colOf(k)+1)+')';}
+function un(u){return u.kind==='row'?'hàng '+(u.idx+1):u.kind==='col'?'cột '+(u.idx+1):'khối '+(u.idx+1);}
+function list(a){if(a.length<=1)return a.join('');return a.slice(0,-1).join(', ')+' và '+a[a.length-1];}
+// ---------- validity / brute force ----------
+function conflicts(g){
+  var bad={};
+  UNITS.forEach(function(u){var seen={};u.cells.forEach(function(k){var v=g[k];if(!v)return;if(seen[v]!==undefined){bad[k]=1;bad[seen[v]]=1;}else seen[v]=k;});});
+  return Object.keys(bad).map(Number);
+}
+function solve(g,limit){ // returns {count, sol}
+  var a=g.slice(),rm=new Int32Array(9),cm=new Int32Array(9),bm=new Int32Array(9),count=0,sol=null;
+  for(var k=0;k<81;k++)if(a[k]){var m=1<<a[k];if((rm[rowOf(k)]|cm[colOf(k)]|bm[boxOf(k)])&m)return {count:0,sol:null};rm[rowOf(k)]|=m;cm[colOf(k)]|=m;bm[boxOf(k)]|=m;}
+  var nodes=0;
+  function rec(){
+    if(++nodes>2e6)return true;
+    var best=-1,bestM=0,bestN=10;
+    for(var k=0;k<81;k++)if(!a[k]){var m=~(rm[rowOf(k)]|cm[colOf(k)]|bm[boxOf(k)])&0x3FE,n=pc(m);if(n<bestN){bestN=n;best=k;bestM=m;if(n<=1)break;}}
+    if(best<0){count++;if(!sol)sol=a.slice();return count>=limit;}
+    if(bestN===0)return false;
+    var r=rowOf(best),c=colOf(best),b=boxOf(best);
+    for(var d=1;d<=9;d++)if(bestM&(1<<d)){
+      var m=1<<d;a[best]=d;rm[r]|=m;cm[c]|=m;bm[b]|=m;
+      if(rec())return true;
+      a[best]=0;rm[r]&=~m;cm[c]&=~m;bm[b]&=~m;}
+    return false;
+  }
+  rec();
+  return {count:count,sol:sol,aborted:nodes>2e6};
+}
+// cells (among `cand` list) whose removal makes the grid solvable: likely wrong entries
+function suspects(g,cells){
+  var out=[];cells.forEach(function(k){if(!g[k])return;var h=g.slice();h[k]=0;if(solve(h,1).count)out.push(k);});
+  return out;
+}
+// ---------- candidates ----------
+function baseCands(g){
+  var C=new Int32Array(81);
+  for(var k=0;k<81;k++){if(g[k]){C[k]=0;continue;}var m=0x3FE;PEERS[k].forEach(function(q){if(g[q])m&=~(1<<g[q]);});C[k]=m;}
+  return C;
+}
+// why digit d cannot go in empty cell k (for explanations): a placed d in its row/col/box, or an earlier step
+function blocker(g,k,d,elimBy){
+  var r=rowOf(k),c=colOf(k),b=boxOf(k),i;
+  for(i=0;i<9;i++){if(g[ROWS[r][i]]===d)return {u:UNITS[9+r],at:ROWS[r][i]};}
+  for(i=0;i<9;i++){if(g[COLS[c][i]]===d)return {u:UNITS[18+c],at:COLS[c][i]};}
+  for(i=0;i<9;i++){if(g[BOXES[b][i]]===d)return {u:UNITS[b],at:BOXES[b][i]};}
+  var key=k*10+d;if(elimBy&&elimBy[key]!==undefined)return {step:elimBy[key]};
+  return null;
+}
+// ---------- placement techniques ----------
+function fullHouse(g,C){
+  for(var i=0;i<27;i++){var u=UNITS[i],empty=u.cells.filter(function(k){return !g[k];});
+    if(empty.length===1){var k=empty[0],have=0;u.cells.forEach(function(q){if(g[q])have|=1<<g[q];});var d=bits(0x3FE&~have)[0];
+      if(d&&(C[k]&(1<<d)))return {tech:'full',name:'Ô cuối cùng',place:[k,d],unit:u,cells:u.cells.slice(),
+        text:un(u).charAt(0).toUpperCase()+un(u).slice(1)+' chỉ còn một ô trống là '+cn(k)+', và số duy nhất còn thiếu trong '+un(u)+' là '+d+'.'};}}
+  return null;
+}
+function hiddenSingle(g,C,elimBy,kinds){
+  for(var i=0;i<27;i++){var u=UNITS[i];if(kinds.indexOf(u.kind)<0)continue;
+    for(var d=1;d<=9;d++){
+      var placed=false,spots=[];
+      u.cells.forEach(function(k){if(g[k]===d)placed=true;else if(!g[k]&&(C[k]&(1<<d)))spots.push(k);});
+      if(placed||spots.length!==1)continue;
+      var k=spots[0],why=[],steps=[],seen={};
+      u.cells.forEach(function(q){if(g[q]||q===k)return;var b=blocker(g,q,d,elimBy);if(!b)return;
+        if(b.u){var key=b.u.kind+b.u.idx;if(!seen[key]){seen[key]=1;why.push(un(b.u)+' đã có số '+d+' ở ô '+cn(b.at));}}
+        else if(steps.indexOf(b.step)<0)steps.push(b.step);});
+      var t='Trong '+un(u)+', số '+d+' chỉ còn đặt được ở ô '+cn(k)+'.';
+      if(why.length)t+=' Các ô trống khác bị chặn vì '+list(why)+'.';
+      if(steps.length)t+=' Một số ô khác đã bị loại số '+d+' ở bước '+list(steps.map(function(x){return '§'+x+'§';}))+'.';
+      return {deps:steps,tech:'hidden',name:'Chỉ một chỗ ('+un(u).split(' ')[0]+')',place:[k,d],unit:u,cells:u.cells.slice(),text:t};
+    }}
+  return null;
+}
+function nakedSingle(g,C,elimBy){
+  for(var k=0;k<81;k++){if(g[k]||pc(C[k])!==1)continue;var d=bits(C[k])[0];
+    var r=rowOf(k),c=colOf(k),b=boxOf(k),inR=[],inC=[],inB=[],steps=[];
+    for(var x=1;x<=9;x++){if(x===d)continue;
+      if(ROWS[r].some(function(q){return g[q]===x;}))inR.push(x);
+      else if(COLS[c].some(function(q){return g[q]===x;}))inC.push(x);
+      else if(BOXES[b].some(function(q){return g[q]===x;}))inB.push(x);
+      else{var e=elimBy[k*10+x];if(e!==undefined&&steps.indexOf(e)<0)steps.push(e);}}
+    var parts=[];if(inR.length)parts.push('hàng '+(r+1)+' đã có '+inR.join(', '));if(inC.length)parts.push('cột '+(c+1)+' đã có '+inC.join(', '));if(inB.length)parts.push('khối '+(b+1)+' đã có '+inB.join(', '));
+    var t='Ô '+cn(k)+' chỉ còn một khả năng là số '+d+': '+list(parts)+(steps.length?'; các số còn lại bị loại ở bước '+list(steps.map(function(x){return '§'+x+'§';})):'')+'.';
+    return {deps:steps,tech:'naked',name:'Ô chỉ còn một số',place:[k,d],cells:PEERS[k].concat([k]),text:t};}
+  return null;
+}
+// ---------- elimination techniques ----------
+function elimOut(C,list_){return list_.filter(function(e){return C[e[0]]&(1<<e[1]);});}
+function pointing(g,C){
+  for(var b=0;b<9;b++)for(var d=1;d<=9;d++){
+    var sp=BOXES[b].filter(function(k){return !g[k]&&(C[k]&(1<<d));});if(sp.length<2)continue;
+    var rs=sp.map(rowOf),cs=sp.map(colOf),line=null;
+    if(rs.every(function(x){return x===rs[0];}))line=UNITS[9+rs[0]];else if(cs.every(function(x){return x===cs[0];}))line=UNITS[18+cs[0]];
+    if(!line)continue;
+    var el=elimOut(C,line.cells.filter(function(k){return boxOf(k)!==b&&!g[k];}).map(function(k){return [k,d];}));
+    if(el.length)return {tech:'pointing',name:'Khóa theo khối',elims:el,cells:sp,scope:BOXES[b],unit:line,
+      text:'Trong khối '+(b+1)+', số '+d+' chỉ có thể nằm ở các ô '+list(sp.map(cn))+', tất cả cùng thuộc '+un(line)+'. Vì vậy số '+d+' của '+un(line)+' chắc chắn nằm trong khối '+(b+1)+', nên loại '+d+' khỏi '+list(el.map(function(e){return cn(e[0]);}))+'.'};
+  }
+  return null;
+}
+function claiming(g,C){
+  for(var i=9;i<27;i++){var u=UNITS[i];for(var d=1;d<=9;d++){
+    var sp=u.cells.filter(function(k){return !g[k]&&(C[k]&(1<<d));});if(sp.length<2)continue;
+    var b=boxOf(sp[0]);if(!sp.every(function(k){return boxOf(k)===b;}))continue;
+    var el=elimOut(C,BOXES[b].filter(function(k){return !g[k]&&u.cells.indexOf(k)<0;}).map(function(k){return [k,d];}));
+    if(el.length)return {tech:'claiming',name:'Khóa theo hàng/cột',elims:el,cells:sp,scope:u.cells,unit:u,
+      text:'Trong '+un(u)+', số '+d+' chỉ có thể nằm ở '+list(sp.map(cn))+', đều thuộc khối '+(b+1)+'. Vậy số '+d+' của khối '+(b+1)+' phải nằm trên '+un(u)+', nên loại '+d+' khỏi '+list(el.map(function(e){return cn(e[0]);}))+'.'};
+  }}
+  return null;
+}
+function combos(arr,n){var out=[];(function rec(s,acc){if(acc.length===n){out.push(acc.slice());return;}for(var i=s;i<arr.length;i++){acc.push(arr[i]);rec(i+1,acc);acc.pop();}})(0,[]);return out;}
+var SUBNAME={2:'cặp',3:'bộ ba',4:'bộ bốn'};
+function nakedSubset(g,C,n){
+  for(var i=0;i<27;i++){var u=UNITS[i],empt=u.cells.filter(function(k){return !g[k]&&pc(C[k])>=2&&pc(C[k])<=n;});
+    if(empt.length<n)continue;
+    var cs=combos(empt,n);
+    for(var j=0;j<cs.length;j++){var m=0;cs[j].forEach(function(k){m|=C[k];});if(pc(m)!==n)continue;
+      var ds=bits(m),el=[];
+      u.cells.forEach(function(k){if(g[k]||cs[j].indexOf(k)>=0)return;ds.forEach(function(d){if(C[k]&(1<<d))el.push([k,d]);});});
+      if(el.length)return {tech:'nsub'+n,name:'Nhóm '+SUBNAME[n]+' lộ',elims:el,cells:cs[j],scope:cs[j],unit:u,
+        text:'Trong '+un(u)+', '+n+' ô '+list(cs[j].map(cn))+' chỉ có thể chứa các số '+list(ds)+'. '+n+' ô này sẽ dùng hết '+n+' số đó, nên các ô khác của '+un(u)+' không thể chứa '+list(ds)+'.'};
+    }}
+  return null;
+}
+function hiddenSubset(g,C,n){
+  for(var i=0;i<27;i++){var u=UNITS[i],pos={},digs=[];
+    for(var d=1;d<=9;d++){var sp=u.cells.filter(function(k){return !g[k]&&(C[k]&(1<<d));});if(sp.length>=1&&sp.length<=n){pos[d]=sp;digs.push(d);}}
+    if(digs.length<n)continue;
+    var cs=combos(digs,n);
+    for(var j=0;j<cs.length;j++){var cellSet={};cs[j].forEach(function(d){pos[d].forEach(function(k){cellSet[k]=1;});});
+      var cells=Object.keys(cellSet).map(Number);if(cells.length!==n)continue;
+      var keep=0;cs[j].forEach(function(d){keep|=1<<d;});
+      var el=[];cells.forEach(function(k){bits(C[k]&~keep).forEach(function(d){el.push([k,d]);});});
+      if(el.length)return {tech:'hsub'+n,name:'Nhóm '+SUBNAME[n]+' ẩn',elims:el,cells:cells,scope:u.cells,unit:u,
+        text:'Trong '+un(u)+', các số '+list(cs[j])+' chỉ có thể nằm ở '+n+' ô '+list(cells.map(cn))+'. Vậy '+n+' ô này phải dành cho các số đó, nên loại các số khác khỏi chúng ('+list(el.map(function(e){return e[1]+' ở '+cn(e[0]);}))+').'};
+    }}
+  return null;
+}
+function fish(g,C,n){
+  var name=n===2?'X-Wing':n===3?'Swordfish':'Jellyfish';
+  for(var d=1;d<=9;d++)for(var orient=0;orient<2;orient++){
+    var base=orient?COLS:ROWS,lines=[];
+    for(var i=0;i<9;i++){var sp=base[i].filter(function(k){return !g[k]&&(C[k]&(1<<d));});if(sp.length>=2&&sp.length<=n)lines.push({i:i,sp:sp});}
+    if(lines.length<n)continue;
+    var cs=combos(lines,n);
+    for(var j=0;j<cs.length;j++){var cover={};cs[j].forEach(function(L){L.sp.forEach(function(k){cover[orient?rowOf(k):colOf(k)]=1;});});
+      var cv=Object.keys(cover).map(Number);if(cv.length!==n)continue;
+      var baseIdx=cs[j].map(function(L){return L.i;}),el=[];
+      cv.forEach(function(x){(orient?ROWS:COLS)[x].forEach(function(k){if(g[k]||!(C[k]&(1<<d)))return;var bi=orient?colOf(k):rowOf(k);if(baseIdx.indexOf(bi)<0)el.push([k,d]);});});
+      if(el.length){var cells=[];cs[j].forEach(function(L){cells=cells.concat(L.sp);});
+        var bn=orient?'cột':'hàng',cvn=orient?'hàng':'cột';
+        return {tech:'fish'+n,name:name,elims:el,cells:cells,scope:[].concat.apply([],baseIdx.map(function(x){return base[x];})),
+          text:name+' với số '+d+': ở các '+bn+' '+list(baseIdx.map(function(x){return x+1;}))+', số '+d+' chỉ nằm trong các '+cvn+' '+list(cv.map(function(x){return x+1;}))+'. Mỗi '+bn+' phải có một số '+d+', nên '+n+' số '+d+' đó chiếm hết '+n+' '+cvn+' này; loại '+d+' khỏi các ô khác trong các '+cvn+' đó: '+list(el.map(function(e){return cn(e[0]);}))+'.'};}
+    }}
+  return null;
+}
+function sees(a,b){return a!==b&&(rowOf(a)===rowOf(b)||colOf(a)===colOf(b)||boxOf(a)===boxOf(b));}
+function xyWing(g,C){
+  var bi=[];for(var k=0;k<81;k++)if(!g[k]&&pc(C[k])===2)bi.push(k);
+  for(var p=0;p<bi.length;p++){var P=bi[p],pb=bits(C[P]),x=pb[0],y=pb[1];
+    var wings=bi.filter(function(q){return sees(P,q)&&C[q]!==C[P]&&pc(C[q]&C[P])===1;});
+    for(var a=0;a<wings.length;a++)for(var b=a+1;b<wings.length;b++){
+      var A=wings[a],B=wings[b];
+      var za=C[A]&~C[P],zb=C[B]&~C[P];if(za!==zb||pc(za)!==1)continue;
+      if((C[A]&C[P])===(C[B]&C[P]))continue; // must cover x and y separately
+      var z=bits(za)[0],el=[];
+      for(var k=0;k<81;k++)if(!g[k]&&k!==A&&k!==B&&k!==P&&(C[k]&(1<<z))&&sees(k,A)&&sees(k,B))el.push([k,z]);
+      if(el.length)return {tech:'xywing',name:'XY-Wing',elims:el,cells:[P,A,B],
+        text:'XY-Wing: ô trục '+cn(P)+' chỉ có '+x+' hoặc '+y+'; hai ô cánh '+cn(A)+' ('+list(bits(C[A]))+') và '+cn(B)+' ('+list(bits(C[B]))+') cùng "nhìn thấy" ô trục. Dù ô trục là '+x+' hay '+y+', một trong hai ô cánh chắc chắn là '+z+'. Vậy ô nào nhìn thấy cả hai ô cánh thì không thể là '+z+': loại '+z+' khỏi '+list(el.map(function(e){return cn(e[0]);}))+'.'};
+    }}
+  return null;
+}
+function xyzWing(g,C){
+  for(var P=0;P<81;P++){if(g[P]||pc(C[P])!==3)continue;
+    var wings=[];for(var q=0;q<81;q++)if(!g[q]&&pc(C[q])===2&&sees(P,q)&&(C[q]&C[P])===C[q])wings.push(q);
+    for(var a=0;a<wings.length;a++)for(var b=a+1;b<wings.length;b++){
+      var A=wings[a],B=wings[b];if(C[A]===C[B]||(C[A]|C[B])!==C[P])continue;
+      var zm=C[A]&C[B];if(pc(zm)!==1)continue;var z=bits(zm)[0],el=[];
+      for(var k=0;k<81;k++)if(!g[k]&&k!==A&&k!==B&&k!==P&&(C[k]&zm)&&sees(k,A)&&sees(k,B)&&sees(k,P))el.push([k,z]);
+      if(el.length)return {tech:'xyzwing',name:'XYZ-Wing',elims:el,cells:[P,A,B],
+        text:'XYZ-Wing: ô trục '+cn(P)+' ('+list(bits(C[P]))+') cùng hai ô cánh '+cn(A)+' và '+cn(B)+'. Trong ba ô này chắc chắn có một số '+z+', nên ô nào nhìn thấy cả ba ô không thể là '+z+': loại '+z+' khỏi '+list(el.map(function(e){return cn(e[0]);}))+'.'};
+    }}
+  return null;
+}
+var ELIMS=[pointing,claiming,function(g,C){return nakedSubset(g,C,2);},function(g,C){return hiddenSubset(g,C,2);},
+  function(g,C){return nakedSubset(g,C,3);},function(g,C){return hiddenSubset(g,C,3);},function(g,C){return fish(g,C,2);},
+  xyWing,function(g,C){return fish(g,C,3);},xyzWing,function(g,C){return nakedSubset(g,C,4);},function(g,C){return hiddenSubset(g,C,4);},function(g,C){return fish(g,C,4);}];
+var LEVEL={full:1,hidden:1,naked:2,pointing:3,claiming:3,nsub2:3,hsub2:4,nsub3:4,hsub3:5,fish2:5,xywing:6,fish3:6,xyzwing:6,nsub4:6,hsub4:7,fish4:7,guess:8};
+// keep only the steps the final placement depends on, renumber "§i§" references
+function prune(steps,f){
+  var need={},stack=(f.deps||[]).slice();
+  while(stack.length){var i=stack.pop();if(need[i])continue;need[i]=1;(steps[i].deps||[]).forEach(function(j){stack.push(j);});}
+  var keep=[],map={};steps.forEach(function(s,i){if(need[i]){map[i]=keep.length+1;keep.push(s);}});
+  function fix(t){return t.replace(/§(\d+)§/g,function(_,i){return map[i]||'?';});}
+  keep.forEach(function(s){s.text=fix(s.text);});f.text=fix(f.text);
+  return keep;
+}
+// ---------- next hint ----------
+// returns {status, place:[k,d], steps:[...], final, level, conflicts, wrong, solution}
+function hint(g0){
+  var g=g0.slice(),bad=conflicts(g);
+  if(bad.length)return {status:'conflict',conflicts:bad};
+  var filled=g.filter(function(v){return v;}).length;
+  if(filled===81)return {status:'solved'};
+  var S=solve(g,2);
+  if(S.count===0){return {status:'unsolvable',wrong:null};}
+  var C=baseCands(g),steps=[],elimBy={};
+  for(var k=0;k<81;k++)if(!g[k]&&!C[k])return {status:'unsolvable'};
+  for(var guard=0;guard<60;guard++){
+    var f=fullHouse(g,C)||hiddenSingle(g,C,elimBy,['box'])||hiddenSingle(g,C,elimBy,['row','col'])||nakedSingle(g,C,elimBy);
+    if(f){var lv=LEVEL[f.tech];steps.forEach(function(s){lv=Math.max(lv,LEVEL[s.tech]||1);});
+      var ok=!S.sol||S.sol[f.place[0]]===f.place[1];
+      if(ok){var pr=prune(steps,f);lv=LEVEL[f.tech];pr.forEach(function(s){lv=Math.max(lv,LEVEL[s.tech]||1);});
+        return {status:'ok',place:f.place,steps:pr,final:f,level:lv,multi:S.count>1,solution:S.sol};}
+      break; // logic contradicts the (non-unique) solution: fall through to guess
+    }
+    var e=null;for(var i=0;i<ELIMS.length&&!e;i++)e=ELIMS[i](g,C);
+    if(!e)break;
+    // which earlier steps shaped this pattern (eliminated candidates inside its cells)
+    e.deps=[];(e.scope||e.cells).forEach(function(q){for(var dd=1;dd<=9;dd++){var s0=elimBy[q*10+dd];if(s0!==undefined&&e.deps.indexOf(s0)<0)e.deps.push(s0);}});
+    e.elims.forEach(function(x){C[x[0]]&=~(1<<x[1]);elimBy[x[0]*10+x[1]]=steps.length;});
+    steps.push(e);
+  }
+  // fallback: use the solution
+  var best=-1,bn=10;for(k=0;k<81;k++)if(!g[k]&&pc(C[k])<bn){bn=pc(C[k]);best=k;}
+  var d=S.sol[best];steps.forEach(function(st){st.text=st.text.replace(/§(\d+)§/g,function(_,i){return +i+1;});});
+  return {status:'ok',place:[best,d],steps:steps,level:8,multi:S.count>1,solution:S.sol,
+    final:{tech:'guess',name:'Thử và loại trừ',place:[best,d],cells:[best],
+      text:'Các kỹ thuật suy luận thông thường chưa tìm ra số chắc chắn. Ô '+cn(best)+' chỉ còn '+bn+' khả năng ('+list(bits(C[best]))+'); thử lần lượt và giải tiếp thì chỉ số '+d+' không dẫn đến mâu thuẫn, nên điền '+d+'.'}};
+}
+return {hint:hint,solve:solve,conflicts:conflicts,suspects:suspects,baseCands:baseCands,bits:bits,cn:cn,rowOf:rowOf,colOf:colOf,boxOf:boxOf,PEERS:PEERS,LEVEL:LEVEL};
+}
+
+
+</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const X=SudokuCore();
+function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2800);}
+const HAS_ANDROID=!!(window.Android&&window.Android.hasCapture);
+const cn=k=>'('+(((k/9)|0)+1)+','+(k%9+1)+')';
+// ---------- state ----------
+const S={grid:new Array(81).fill(0),given:new Array(81).fill(false),hist:[]};
+const ui={sel:-1,hint:null,showCands:false,focus:-1,editing:false,suspects:[]};
+function save(){try{localStorage.setItem('sdk-state-v1',JSON.stringify({grid:S.grid,given:S.given,showCands:ui.showCands}));}catch(e){}}
+try{const o=JSON.parse(localStorage.getItem('sdk-state-v1')||'null');if(o&&o.grid&&o.grid.length===81){S.grid=o.grid;S.given=o.given;ui.showCands=!!o.showCands;}}catch(e){}
+function setCell(k,d,given){
+  if(S.grid[k]===d&&!!S.given[k]===!!given)return false;
+  S.hist.push({grid:S.grid.slice(),given:S.given.slice()});if(S.hist.length>200)S.hist.shift();
+  S.grid[k]=d;S.given[k]=d?!!given:false;return true;
+}
+function newPuzzle(grid){S.hist=[];S.grid=grid.slice();S.given=grid.map(v=>!!v);}
+const LEVELNAME=['','Dễ','Dễ','Trung bình','Khó','Khó','Rất khó','Rất khó','Cực khó'];
+// ---------- analysis ----------
+function analyze(){
+  ui.suspects=[];ui.focus=-1;
+  const empty=S.grid.filter(v=>!v).length,filled=81-empty;
+  if(filled<17&&!ui.editing){ui.hint={status:'few'};return;}
+  const h=X.hint(S.grid);ui.hint=h;
+  if(h.status==='unsolvable'){
+    const user=[];for(let k=0;k<81;k++)if(S.grid[k]&&!S.given[k])user.push(k);
+    ui.suspects=X.suspects(S.grid,user);
+    if(!ui.suspects.length&&user.length<4){const all=[];for(let k=0;k<81;k++)if(S.grid[k])all.push(k);ui.suspects=X.suspects(S.grid,all).slice(0,6);}
+  }
+}
+// ---------- board ----------
+const NS='http://www.w3.org/2000/svg';
+function renderBoard(){
+  const svg=$('board'),h=ui.hint,ok=h&&h.status==='ok',C=X.baseCands(S.grid);
+  const hl=new Set(),bad=new Set(),elim=new Set(),elimCells=new Set();let place=-1;
+  if(ok){place=h.place[0];
+    const st=ui.focus>=0&&ui.focus<h.steps.length?h.steps[ui.focus]:null;
+    (st?st.cells:(h.final.cells||[])).forEach(k=>hl.add(k));
+    (st?[st]:h.steps).forEach(s=>s.elims.forEach(e=>{elim.add(e[0]*10+e[1]);elimCells.add(e[0]);}));
+  }
+  if(h&&h.status==='conflict')h.conflicts.forEach(k=>bad.add(k));
+  ui.suspects.forEach(k=>bad.add(k));
+  let s='';
+  for(let k=0;k<81;k++){const r=(k/9)|0,c=k%9,x=1+c*40,y=1+r*40;
+    const fill=k===ui.sel?'var(--sel)':bad.has(k)?'var(--bad)':k===place?'var(--place)':hl.has(k)?'var(--hl)':'var(--cell)';
+    s+=`<rect x="${x}" y="${y}" width="40" height="40" fill="${fill}" data-k="${k}"/>`;
+    const v=S.grid[k];
+    if(v)s+=`<text x="${x+20}" y="${y+28.5}" text-anchor="middle" font-size="25" font-weight="${S.given[k]?700:500}" fill="${S.given[k]?'var(--given)':'var(--user)'}" pointer-events="none">${v}</text>`;
+    else if(k===place)s+=`<text x="${x+20}" y="${y+28.5}" text-anchor="middle" font-size="25" font-weight="600" fill="var(--accent)" opacity=".85" pointer-events="none">${h.place[1]}</text>`;
+    else if(ui.showCands||elimCells.has(k)){
+      for(let d=1;d<=9;d++){if(!(C[k]&(1<<d)))continue;const isE=elim.has(k*10+d);if(!ui.showCands&&!isE)continue;
+        const cx=x+7+((d-1)%3)*13,cy=y+11+(((d-1)/3)|0)*12;
+        s+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${isE?12:10}" fill="${isE?'var(--warn)':'var(--muted)'}" pointer-events="none">${d}</text>`;
+        if(isE)s+=`<line x1="${cx-4}" y1="${cy-3}" x2="${cx+4}" y2="${cy-3}" stroke="var(--warn)" stroke-width="1.3" pointer-events="none"/>`;}
+    }
+  }
+  for(let i=0;i<=9;i++){const p=1+i*40,w=i%3===0?2.6:1,col=i%3===0?'var(--grid)':'var(--thin)';
+    s+=`<line x1="${p}" y1="1" x2="${p}" y2="361" stroke="${col}" stroke-width="${w}" pointer-events="none"/><line x1="1" y1="${p}" x2="361" y2="${p}" stroke="${col}" stroke-width="${w}" pointer-events="none"/>`;}
+  svg.innerHTML=s;
+}
+$('board').addEventListener('click',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k===undefined)return;ui.sel=ui.sel===+k?-1:+k;renderBoard();});
+function renderPad(){
+  let s='';for(let d=1;d<=9;d++)s+=`<button data-d="${d}">${d}</button>`;s+='<button data-d="0" class="x" title="Xóa">⌫</button>';$('pad').innerHTML=s;
+  $('pad').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    if(ui.sel<0){toast('Chạm vào một ô trước, rồi chọn số.');return;}
+    const k=ui.sel,d=+b.dataset.d;
+    if(!ui.editing&&S.given[k]&&d!==S.grid[k]){toast('Đây là số đề cho sẵn. Dùng “Sửa đề” nếu trợ lý đọc sai.');return;}
+    if(calFix)calFixSet(k,d);
+    if(setCell(k,d,ui.editing||(S.given[k]&&!!d))){ref.miss={};refresh();}
+  });
+}
+// ---------- panel ----------
+function renderStatus(){
+  const el=$('status'),empty=S.grid.filter(v=>!v).length;
+  if(ui.editing){el.innerHTML='✎ <b>Nhập đề</b>: chạm ô rồi chọn số trên bàn phím. Xong thì bấm “Xong”.';return;}
+  let t=`<b>Còn ${empty} ô trống</b>`;
+  if(HAS_ANDROID&&capOn&&CAL&&det.auto)t+=' <span class="muted" style="margin-left:auto">📷 đang đọc màn hình</span>';
+  el.innerHTML=t;
+}
+function renderPanel(){
+  const p=$('hintPanel'),h=ui.hint;
+  if(ui.editing){p.innerHTML='<h2>Nhập đề</h2><p class="muted">Gõ các số cho sẵn của đề. Trợ lý sẽ gợi ý ngay khi bạn bấm Xong.</p>';return;}
+  if(!h){p.innerHTML='';return;}
+  if(h.status==='few'){p.innerHTML='<h2>Chưa có đề</h2><p>Lưới còn quá ít số (cần ít nhất 17). Bật 📷 để trợ lý đọc đề từ màn hình, hoặc vào ⚙ Đề → Nhập đề mới.</p>';return;}
+  if(h.status==='solved'){p.innerHTML='<h2>Hoàn thành</h2><p>🎉 Lưới đã được điền đầy đủ và đúng luật.</p>';return;}
+  if(h.status==='conflict'){p.innerHTML=`<h2>Có số bị trùng</h2><p class="danger">Các ô tô đỏ ${h.conflicts.map(cn).join(', ')} trùng số trong cùng hàng, cột hoặc khối.</p><p class="muted">Có thể trợ lý đọc nhầm số trên màn hình, hoặc số đã điền sai. Chạm ô và sửa lại số cho đúng.</p>`;return;}
+  if(h.status==='unsolvable'){p.innerHTML=`<h2>Lưới không có lời giải</h2>${ui.suspects.length?`<p class="danger">Nhiều khả năng ô ${ui.suspects.map(cn).join(', ')} đang sai (bỏ số ở ô đó thì đề giải được).</p>`:'<p class="danger">Có số điền sai hoặc đọc nhầm.</p>'}<p class="muted">Hãy xóa số sai trong app Sudoku, hoặc sửa trên lưới này nếu trợ lý đọc nhầm.</p>`;return;}
+  const [k,d]=h.place,all=h.steps.concat([h.final]);
+  let s=`<h2>Gợi ý tiếp theo</h2><div class="mv">Điền ${d} vào ô ${cn(k)} <small>hàng ${((k/9)|0)+1}, cột ${k%9+1}</small><button class="go" id="bGo">${canScreenPlay()?'Tự điền số này':'Điền số này'}</button></div>`;
+  s+=`<div style="margin-top:6px"><span class="chip">Kỹ thuật: ${h.final.tech==='guess'?h.final.name:all.map(x=>x.name).filter((v,i,a)=>a.indexOf(v)===i).join(' → ')}</span> <span class="chip">Độ khó: ${LEVELNAME[h.level]||''}</span></div>`;
+  if(h.multi)s+='<p class="danger" style="margin:8px 0 0">Đề hiện có nhiều lời giải. Có thể trợ lý chưa đọc đủ số của đề, hãy kiểm tra lại lưới.</p>';
+  s+=`<h2 style="margin-top:12px">Vì sao</h2><ol class="steps">${all.map((x,i)=>`<li data-i="${i<h.steps.length?i:-1}" class="${ui.focus===i&&i<h.steps.length?'on':''}"><b>${x.name}</b>${x.text}</li>`).join('')}</ol>`;
+  if(h.steps.length)s+='<p class="muted">Chạm vào từng bước để tô các ô liên quan trên lưới. Số nháp gạch đỏ là số bị loại.</p>';
+  p.innerHTML=s;
+  $('bGo').onclick=()=>playHint();
+  p.querySelectorAll('ol.steps li').forEach(li=>li.onclick=()=>{const i=+li.dataset.i;ui.focus=ui.focus===i?-1:i;renderBoard();renderPanel();});
+}
+function refresh(){
+  if(!ui.editing)analyze();else ui.hint=null;
+  renderBoard();renderStatus();renderPanel();save();updateBubble();
+  if(typeof maybeAutoPlay==='function')maybeAutoPlay();
+}
+// ---------- buttons / modal ----------
+function segSet(id,v){$(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===String(v)));}
+$('bUndo').onclick=()=>{if(!S.hist.length)return;const h=S.hist.pop();S.grid=h.grid;S.given=h.given;ref.miss={};refresh();};
+$('bSet').onclick=()=>{segSet('sCands',ui.showCands?1:0);$('modal').classList.add('on');};
+$('sCands').querySelectorAll('button').forEach(b=>b.onclick=()=>{ui.showCands=b.dataset.v==='1';segSet('sCands',b.dataset.v);renderBoard();save();});
+$('mClose').onclick=()=>$('modal').classList.remove('on');
+function startEdit(clear){if(clear)newPuzzle(new Array(81).fill(0));ui.editing=true;ui.sel=-1;$('editbar').classList.add('on');$('modal').classList.remove('on');refresh();}
+$('mNew').onclick=()=>startEdit(true);
+$('mEdit').onclick=()=>startEdit(false);
+$('mReset').onclick=()=>{S.hist.push({grid:S.grid.slice(),given:S.given.slice()});for(let k=0;k<81;k++)if(!S.given[k])S.grid[k]=0;$('modal').classList.remove('on');refresh();};
+$('eClear').onclick=()=>{newPuzzle(new Array(81).fill(0));refresh();};
+$('eDone').onclick=()=>{
+  const bad=X.conflicts(S.grid);if(bad.length){toast('Có số bị trùng ở '+bad.map(cn).join(', ')+'.');return;}
+  ui.editing=false;$('editbar').classList.remove('on');ui.sel=-1;
+  if(calFix)calFixDone();
+  refresh();
+};
+// ---------- bubble ----------
+function setBubble(t){if(HAS_ANDROID){try{Android.setBubbleText(t||'');}catch(e){}}}
+function updateBubble(){
+  if(!HAS_ANDROID)return;const h=ui.hint;
+  if(ui.editing||!h||h.status==='few'||h.status==='solved'){setBubble('');return;}
+  if(h.status!=='ok'){setBubble('Sai?');return;}
+  const k=h.place[0];setBubble((((k/9)|0)+1)+'·'+(k%9+1)+'='+h.place[1]);
+}
+// =====================================================================
+// ---------- digit recognition ----------
+const P=20; // patch size sent by the Android side
+function decodePatch(b64){const s=atob(b64),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a;}
+const FW=8,FH=12;
+// returns {empty:true} or {empty:false,vec}
+function prep(lum){
+  const n=P*P,ring=[];
+  for(let i=0;i<P;i++){ring.push(lum[i],lum[(P-1)*P+i],lum[i*P],lum[i*P+P-1]);}
+  ring.sort((a,b)=>a-b);const bg=ring[ring.length>>1];
+  const ink=new Float32Array(n);let mx=0;
+  for(let y=1;y<P-1;y++)for(let x=1;x<P-1;x++){const v=Math.abs(lum[y*P+x]-bg);ink[y*P+x]=v;if(v>mx)mx=v;}
+  if(mx<45)return {empty:true};
+  const T=Math.max(40,mx*0.42),on=new Uint8Array(n);let cnt=0;
+  for(let i=0;i<n;i++)if(ink[i]>=T){on[i]=1;cnt++;}
+  if(cnt<5)return {empty:true};
+  // connected components (8-neighbour)
+  const lab=new Int16Array(n).fill(-1),comps=[];
+  for(let i=0;i<n;i++){if(!on[i]||lab[i]>=0)continue;const st=[i];lab[i]=comps.length;let c={n:0,x0:P,y0:P,x1:-1,y1:-1};
+    while(st.length){const j=st.pop(),x=j%P,y=(j/P)|0;c.n++;if(x<c.x0)c.x0=x;if(x>c.x1)c.x1=x;if(y<c.y0)c.y0=y;if(y>c.y1)c.y1=y;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=P||yy>=P)continue;const q=yy*P+xx;if(on[q]&&lab[q]<0){lab[q]=comps.length;st.push(q);}}}
+    comps.push(c);}
+  // drop line fragments hugging the patch border (grid lines when calibration is slightly off)
+  const good=comps.filter(c=>!((c.x1-c.x0<=1&&(c.x0<=1||c.x1>=P-2))||(c.y1-c.y0<=1&&(c.y0<=1||c.y1>=P-2))));
+  if(!good.length)return {empty:true};
+  good.sort((a,b)=>b.n-a.n);const m=good[0];
+  // a real digit is tall and centred; pencil marks are small blobs spread over the cell
+  const mh=m.y1-m.y0+1,mcx=(m.x0+m.x1)/2,mcy=(m.y0+m.y1)/2;
+  if(mh<P*0.45||Math.abs(mcx-(P-1)/2)>P*0.2||Math.abs(mcy-(P-1)/2)>P*0.2)return {empty:true};
+  const outside=good.slice(1).filter(c=>c.n>=3&&(c.x1<m.x0-1||c.x0>m.x1+1||c.y1<m.y0-1||c.y0>m.y1+1)).length;
+  if(outside>=2)return {empty:true};
+  let x0=m.x0,x1=m.x1,y0=m.y0,y1=m.y1;
+  good.slice(1).forEach(c=>{if(c.n>=2&&c.x0>=m.x0-2&&c.x1<=m.x1+2&&c.y0>=m.y0-2&&c.y1<=m.y1+2){x0=Math.min(x0,c.x0);x1=Math.max(x1,c.x1);y0=Math.min(y0,c.y0);y1=Math.max(y1,c.y1);}});
+  const w=x1-x0+1,h=y1-y0+1;
+  // resample the ink of the bounding box into FW x FH (bilinear)
+  const v=new Float32Array(FW*FH+1);let sum=0;
+  for(let fy=0;fy<FH;fy++)for(let fx=0;fx<FW;fx++){
+    const sx=x0+(fx+0.5)*w/FW-0.5,sy=y0+(fy+0.5)*h/FH-0.5,ix=Math.floor(sx),iy=Math.floor(sy),ax=sx-ix,ay=sy-iy;
+    const g=(xx,yy)=>{xx=Math.min(x1,Math.max(x0,xx));yy=Math.min(y1,Math.max(y0,yy));return Math.min(1,ink[yy*P+xx]/mx);};
+    const val=g(ix,iy)*(1-ax)*(1-ay)+g(ix+1,iy)*ax*(1-ay)+g(ix,iy+1)*(1-ax)*ay+g(ix+1,iy+1)*ax*ay;
+    v[fy*FW+fx]=val;sum+=val;}
+  v[FW*FH]=Math.min(1.5,w/h)*1.6; // aspect ratio (tells 1 from 7 etc.)
+  const mean=sum/(FW*FH);let nn=0;for(let i=0;i<FW*FH;i++){v[i]-=mean;nn+=v[i]*v[i];}
+  nn=Math.sqrt(nn)||1;for(let i=0;i<FW*FH;i++)v[i]/=nn;
+  return {empty:false,vec:v};
+}
+// built-in templates: digits rendered in common fonts, run through the same pipeline
+let TEMPL=null;
+function buildTemplates(){
+  TEMPL=[];const S0=100,cv=document.createElement('canvas');cv.width=cv.height=S0;const cx=cv.getContext('2d');
+  const fonts=['sans-serif','serif','monospace','Roboto, Arial, sans-serif','"DejaVu Sans", sans-serif'],weights=['400','700'],sizes=[56,66];
+  for(const f of fonts)for(const wgt of weights)for(const sz of sizes)for(let d=1;d<=9;d++){
+    cx.fillStyle='#fff';cx.fillRect(0,0,S0,S0);cx.fillStyle='#000';cx.font=`${wgt} ${sz}px ${f}`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(String(d),S0/2,S0/2+3);
+    const px=cx.getImageData(0,0,S0,S0).data,lum=new Uint8Array(P*P),bs=S0/P;
+    for(let y=0;y<P;y++)for(let x=0;x<P;x++){let s=0,n=0;for(let yy=Math.floor(y*bs);yy<Math.floor((y+1)*bs);yy++)for(let xx=Math.floor(x*bs);xx<Math.floor((x+1)*bs);xx++){const i=(yy*S0+xx)*4;s+=(px[i]*299+px[i+1]*587+px[i+2]*114)/1000;n++;}lum[y*P+x]=s/n;}
+    const r=prep(lum);if(!r.empty)TEMPL.push({d,v:r.vec});
+  }
+}
+let LEARN=[];try{LEARN=(JSON.parse(localStorage.getItem('sdk-learn-v1')||'[]')||[]).map(o=>({d:o.d,v:Float32Array.from(o.v)}));}catch(e){}
+function saveLearn(){try{localStorage.setItem('sdk-learn-v1',JSON.stringify(LEARN.map(o=>({d:o.d,v:Array.from(o.v,x=>+x.toFixed(3))}))));}catch(e){}}
+function learn(vec,d){
+  // keep up to 6 examples per digit, replacing the most similar one when full
+  const same=LEARN.filter(o=>o.d===d);
+  if(same.length>=6){let bi=-1,bd=1e9;LEARN.forEach((o,i)=>{if(o.d!==d)return;const dd=dist(o.v,vec);if(dd<bd){bd=dd;bi=i;}});LEARN.splice(bi,1);}
+  LEARN.push({d,v:vec});
+}
+function dist(a,b){let s=0;const n=a.length;for(let i=0;i<n;i++){const t=a[i]-b[i];s+=t*t;}return s;}
+// {d, conf} — d=0 empty; conf in [0,1]
+function classifyVec(vec){
+  if(!TEMPL)buildTemplates();
+  const best=new Array(10).fill(1e9);
+  for(const t of TEMPL){const dd=dist(t.v,vec);if(dd<best[t.d])best[t.d]=dd;}
+  for(const t of LEARN){const dd=dist(t.v,vec)*0.7;if(dd<best[t.d])best[t.d]=dd;}
+  let d1=0,d2=0;for(let d=1;d<=9;d++){if(!d1||best[d]<best[d1]){d2=d1;d1=d;}else if(!d2||best[d]<best[d2])d2=d;}
+  const b1=best[d1],b2=best[d2];
+  const conf=Math.max(0,Math.min(1,(b2-b1)/0.25))*Math.max(0,Math.min(1,(1.3-b1)/0.9));
+  return {d:d1,conf,b1,b2};
+}
+function recognize(patches){
+  return patches.map(b=>{if(!b)return null;const r=prep(decodePatch(b));if(r.empty)return {d:0,conf:1};const c=classifyVec(r.vec);c.vec=r.vec;return c;});
+}
+// =====================================================================
+// ---------- screen reading (Android) ----------
+let CAL=null;try{CAL=JSON.parse(localStorage.getItem('sdk-cal-v1')||'null');}catch(e){}
+let capOn=false;const det={auto:true,key:'',count:0};const ref={miss:{}};
+try{det.auto=localStorage.getItem('sdk-auto')!=='0';}catch(e){}
+function capStateText(){return (capOn?'● Đang ghi màn hình':'○ Chưa ghi màn hình')+' · '+(CAL?('đã căn chỉnh lưới'+(CAL.keys?' và bàn phím số':' (chưa có bàn phím số, không tự điền được)')):'chưa căn chỉnh');}
+window.onCaptureState=on=>{capOn=!!on;$('capState').textContent=capStateText();renderStatus();};
+window.onScreenFeatures=feats=>{
+  if(!det.auto||!CAL||ui.editing||calFix||!Array.isArray(feats)||feats.length!==81)return;
+  const R=recognize(feats);
+  // build the screen grid; unreadable or low-confidence cells keep our value
+  const scr=S.grid.slice();let unsure=0;
+  for(let k=0;k<81;k++){const r=R[k];if(!r)continue;if(r.d===0||r.conf>=0.35)scr[k]=r.d;else unsure++;}
+  const diff=[];for(let k=0;k<81;k++)if(scr[k]!==S.grid[k])diff.push(k);
+  if(!diff.length){det.key='';det.count=0;return;}
+  const key=diff.map(k=>k+':'+scr[k]).join(',');
+  if(key===det.key)det.count++;else{det.key=key;det.count=1;}
+  const removedGiven=diff.filter(k=>S.given[k]).length;
+  const bigChange=removedGiven>=3||diff.length>=8;
+  if(det.count<(bigChange?3:2))return;
+  det.key='';det.count=0;
+  if(bigChange){
+    if(X.conflicts(scr).length)return;
+    newPuzzle(scr);toast('Phát hiện đề mới trên màn hình.');
+  }else{
+    S.hist.push({grid:S.grid.slice(),given:S.given.slice()});
+    diff.forEach(k=>{S.grid[k]=scr[k];if(!scr[k])S.given[k]=false;});
+  }
+  autoTried={};refresh();
+};
+// ---------- calibration ----------
+let calPts=[],calFix=null;
+window.onSnapshot=b64=>{calPts=[];$('calImg').src='data:image/jpeg;base64,'+b64;$('calModal').classList.add('on');drawCal();};
+function gridFromCorners(a,b){ // outer corners -> centres of first and last cell
+  const w=(b[0]-a[0])/9,h=(b[1]-a[1])/9;return [a[0]+w/2,a[1]+h/2,b[0]-w/2,b[1]-h/2];
+}
+function drawCal(){
+  const img=$('calImg'),W=img.naturalWidth||1,H=img.naturalHeight||1,svg=$('calSvg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const n=calPts.length;
+  $('calStep').textContent=n===0?'Bước 1/4: chạm vào GÓC NGOÀI TRÊN BÊN TRÁI của lưới 9×9.':n===1?'Bước 2/4: chạm vào GÓC NGOÀI DƯỚI BÊN PHẢI của lưới.':n===2?'Bước 3/4 (để tự điền số): chạm vào nút số 1 trên bàn phím số của app. Không cần thì bấm Bỏ qua.':n===3?'Bước 4/4: chạm vào nút số 9 trên bàn phím số.':'Kiểm tra: chấm xanh nằm giữa mọi ô, chấm cam nằm trên các nút số. Đúng thì bấm Xác nhận.';
+  let s='';
+  if(n>=2){const g=gridFromCorners(calPts[0],calPts[1]);for(let r=0;r<9;r++)for(let c=0;c<9;c++){const x=(g[0]+(g[2]-g[0])*c/8)*W,y=(g[1]+(g[3]-g[1])*r/8)*H;s+=`<circle cx="${x}" cy="${y}" r="${W/110}" fill="#1f9d55" opacity=".85"/>`;}
+    s+=`<rect x="${calPts[0][0]*W}" y="${calPts[0][1]*H}" width="${(calPts[1][0]-calPts[0][0])*W}" height="${(calPts[1][1]-calPts[0][1])*H}" fill="none" stroke="#1f9d55" stroke-width="${W/250}"/>`;}
+  if(n>=4)for(let d=1;d<=9;d++){const p=keyPt(calPts[2],calPts[3],d);s+=`<circle cx="${p[0]*W}" cy="${p[1]*H}" r="${W/70}" fill="#e67e22" opacity=".85"/>`;}
+  for(const p of calPts)s+=`<circle cx="${p[0]*W}" cy="${p[1]*H}" r="${W/45}" fill="none" stroke="#e74c3c" stroke-width="${W/200}"/>`;
+  svg.innerHTML=s;$('calOk').disabled=!(n===2||n===4);$('calSkip').hidden=n!==2;
+}
+function keyPt(k1,k9,d){return [k1[0]+(k9[0]-k1[0])*(d-1)/8,k1[1]+(k9[1]-k1[1])*(d-1)/8];}
+$('calImg').addEventListener('load',drawCal);
+$('calImg').addEventListener('click',e=>{if(calPts.length>=4)return;const r=e.target.getBoundingClientRect();calPts.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawCal();});
+$('calRedo').onclick=()=>{calPts=[];drawCal();};
+$('calSkip').onclick=()=>finishCal(false);
+$('calCancel').onclick=()=>$('calModal').classList.remove('on');
+$('calOk').onclick=()=>finishCal(calPts.length===4);
+function finishCal(withKeys){
+  if(calPts.length<2)return;
+  const a=calPts[0],b=calPts[1];
+  if(b[0]-a[0]<0.2||b[1]-a[1]<0.1){toast('Hai góc chưa đúng: chạm góc trên-trái trước, rồi góc dưới-phải.');return;}
+  const g=gridFromCorners(a,b).map(v=>v.toFixed(5)).concat(['9','9',String(P)]).join(',');
+  let feats=null;try{feats=JSON.parse(Android.snapshotFeatures(g));}catch(e){}
+  if(!Array.isArray(feats)||feats.length!==81||feats.some(f=>!f)){toast('Không đọc được ảnh lưới. Hãy thử căn chỉnh lại.');return;}
+  const R=recognize(feats);
+  CAL={grid:g,keys:withKeys?[calPts[2],calPts[3]]:null};
+  try{localStorage.setItem('sdk-cal-v1',JSON.stringify(CAL));}catch(e){}
+  Android.setGrid(g);$('calModal').classList.remove('on');
+  // let the user check / correct what was read; corrections teach the recogniser this app's font
+  const grid=R.map(r=>r?r.d:0);
+  calFix={R};newPuzzle(grid);ui.editing=true;ui.sel=-1;$('editbar').classList.add('on');refresh();
+  const unsure=R.filter(r=>r&&r.d&&r.conf<0.35).length;
+  toast('Đã đọc lưới'+(unsure?`, có ${unsure} ô chưa chắc`:'')+'. Kiểm tra, sửa ô sai rồi bấm Xong.');
+}
+function calFixSet(k,d){if(calFix)calFix.fixed=Object.assign(calFix.fixed||{},{[k]:d});}
+function calFixDone(){
+  const R=calFix.R;calFix=null;
+  for(let k=0;k<81;k++){const r=R[k];if(r&&r.vec&&S.grid[k])learn(r.vec,S.grid[k]);}
+  saveLearn();S.given=S.grid.map(v=>!!v);S.hist=[];
+  toast('Đã học kiểu chữ số của app. Cứ chơi bình thường, trợ lý tự theo dõi.');
+}
+// ---------- auto fill (Accessibility) ----------
+let playId=0,autoOn=false,autoPlayedFor=null,autoTried={};const pendingPlay={};
+function canScreenPlay(){return HAS_ANDROID&&!!CAL&&!!CAL.keys&&capOn;}
+function cellPt(k){const g=CAL.grid.split(',').map(Number),r=(k/9)|0,c=k%9;return [g[0]+(g[2]-g[0])*c/8,g[1]+(g[3]-g[1])*r/8];}
+function playHint(){
+  const h=ui.hint;if(!h||h.status!=='ok'){toast('Chưa có gợi ý.');return;}
+  const [k,d]=h.place;
+  if(!canScreenPlay()){if(HAS_ANDROID&&!(CAL&&CAL.keys)&&capOn)toast('Muốn tự điền, hãy căn chỉnh lại và chạm vào nút số 1, số 9.');if(setCell(k,d,false))refresh();return;}
+  let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
+  if(!ok){toast('Hãy bật quyền Trợ năng "'+'Trợ lý Sudoku: tự điền số'+'" để app tự điền.');Android.openAccessibilitySettings();return;}
+  const id=++playId,a=cellPt(k),b=keyPt(CAL.keys[0],CAL.keys[1],d);
+  pendingPlay[id]={k,d,grid:S.grid.join('')};autoTried[k]=(autoTried[k]||0)+1;
+  Android.playTaps(a[0].toFixed(5)+','+a[1].toFixed(5)+';'+b[0].toFixed(5)+','+b[1].toFixed(5),id);
+}
+window.playSuggested=()=>playHint();
+window.onPlayed=(id,ok)=>{
+  const p=pendingPlay[id];delete pendingPlay[id];if(!p)return;
+  if(!ok){toast('Không chạm được vào app Sudoku. Hãy thử lại hoặc điền bằng tay.');return;}
+  if(S.grid.join('')===p.grid&&!S.grid[p.k]){setCell(p.k,p.d,false);refresh();}
+};
+if(HAS_ANDROID){try{autoOn=!!Android.isAutoPlay();}catch(e){}}
+window.onAutoPlay=on=>{autoOn=!!on;autoTried={};if(autoOn)maybeAutoPlay();};
+function maybeAutoPlay(){
+  const h=ui.hint;
+  if(!autoOn||!HAS_ANDROID||ui.editing||calFix||!h||h.status!=='ok'||autoPlayedFor===h)return;
+  if(!CAL||!CAL.keys){toast('Auto cần căn chỉnh lưới và bàn phím số trước (nút 📷).');return;}
+  let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
+  if(!ok){toast('Auto cần bật quyền Trợ năng để tự điền số.');try{Android.setAutoPlay(false);}catch(e){}Android.openAccessibilitySettings();return;}
+  if((autoTried[h.place[0]]||0)>=2){toast('Đã thử điền ô '+cn(h.place[0])+' hai lần nhưng màn hình không đổi. Auto tạm dừng.');try{Android.setAutoPlay(false);}catch(e){}return;}
+  autoPlayedFor=h;
+  setTimeout(()=>{if(ui.hint===h)playHint();},450);
+}
+if(HAS_ANDROID){
+  $('bCap').hidden=false;
+  try{capOn=Android.isCapturing();}catch(e){}
+  if(CAL){try{Android.setGrid(CAL.grid);}catch(e){}}
+  $('bCap').onclick=()=>{$('capState').textContent=capStateText();segSet('sAuto',det.auto?1:0);$('capModal').classList.add('on');};
+  $('sAuto').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{det.auto=b.dataset.v==='1';segSet('sAuto',b.dataset.v);try{localStorage.setItem('sdk-auto',det.auto?'1':'0');}catch(e){}renderStatus();}));
+  $('cStart').onclick=()=>{$('capModal').classList.remove('on');Android.startCapture();};
+  $('cStop').onclick=()=>{Android.stopCapture();capOn=false;$('capState').textContent=capStateText();renderStatus();};
+  $('cCal').onclick=()=>{if(!capOn){toast('Hãy bật ghi màn hình trước.');return;}$('capModal').classList.remove('on');Android.requestSnapshot();};
+  $('cClose').onclick=()=>$('capModal').classList.remove('on');
+}
+// ---------- boot ----------
+renderPad();
+refresh();
+</script>
+</body>
+</html>

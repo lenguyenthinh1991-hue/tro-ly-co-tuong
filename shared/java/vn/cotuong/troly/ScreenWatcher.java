@@ -196,6 +196,7 @@ class ScreenWatcher {
     }
 
     static String computeFeatures(Bitmap bm, int W, int H, float[] g, float[] excl) {
+        if (g.length >= 7) return computePatches(bm, W, H, g, excl);
         int cols = g.length >= 6 ? (int) g[4] : 9, rows = g.length >= 6 ? (int) g[5] : 10;
         float x1 = g[0] * W, y1 = g[1] * H, x2 = g[2] * W, y2 = g[3] * H;
         float cw = (x2 - x1) / (cols - 1f), ch = (y2 - y1) / (rows - 1f);
@@ -246,6 +247,61 @@ class ScreenWatcher {
                 sb.append('[').append(sr / n).append(',').append(sg / n).append(',').append(sbl / n).append(',')
                         .append(Math.round(red * 1000f / n)).append(',').append(Math.round(dark * 1000f / n)).append(',')
                         .append(Math.round(sd)).append(',').append(Math.round(bright * 1000f / n)).append(']');
+            }
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    /**
+     * Sudoku mode (grid has a 7th value P): for every cell a P x P greyscale patch of the cell's
+     * inner 84%, box-filtered, returned as base64 strings (null for cells hidden by our own windows).
+     */
+    static String computePatches(Bitmap bm, int W, int H, float[] g, float[] excl) {
+        int cols = (int) g[4], rows = (int) g[5], P = Math.max(8, Math.min(32, (int) g[6]));
+        float x1 = g[0] * W, y1 = g[1] * H, x2 = g[2] * W, y2 = g[3] * H;
+        float cw = (x2 - x1) / (cols - 1f), ch = (y2 - y1) / (rows - 1f);
+        float half = Math.min(Math.abs(cw), Math.abs(ch)) * 0.42f;
+        int bw = Math.min(W, bm.getWidth()), bh = Math.min(H, bm.getHeight());
+        int side = Math.max(1, Math.round(half * 2));
+        int[] px = new int[side * side];
+        byte[] out = new byte[P * P];
+        StringBuilder sb = new StringBuilder(cols * rows * (P * P * 4 / 3 + 4));
+        sb.append('[');
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                if (r + c > 0) sb.append(',');
+                float cx = x1 + cw * c, cy = y1 + ch * r;
+                if (excl != null) {
+                    float nx = cx / W, ny = cy / H;
+                    if (nx >= excl[0] && nx <= excl[2] && ny >= excl[1] && ny <= excl[3]) {
+                        sb.append("null");
+                        continue;
+                    }
+                }
+                int left = Math.round(cx - half), top = Math.round(cy - half);
+                if (left < 0 || top < 0 || left + side > bw || top + side > bh) {
+                    sb.append("null");
+                    continue;
+                }
+                bm.getPixels(px, 0, side, left, top, side, side);
+                for (int oy = 0; oy < P; oy++) {
+                    int ya = oy * side / P, yb = Math.max(ya + 1, (oy + 1) * side / P);
+                    for (int ox = 0; ox < P; ox++) {
+                        int xa = ox * side / P, xb = Math.max(xa + 1, (ox + 1) * side / P);
+                        long sum = 0;
+                        int n = 0;
+                        for (int yy = ya; yy < yb; yy++) {
+                            for (int xx = xa; xx < xb; xx++) {
+                                int col = px[yy * side + xx];
+                                sum += (((col >> 16) & 255) * 299 + ((col >> 8) & 255) * 587 + (col & 255) * 114) / 1000;
+                                n++;
+                            }
+                        }
+                        out[oy * P + ox] = (byte) (n > 0 ? sum / n : 255);
+                    }
+                }
+                sb.append('"').append(Base64.encodeToString(out, Base64.NO_WRAP)).append('"');
             }
         }
         sb.append(']');

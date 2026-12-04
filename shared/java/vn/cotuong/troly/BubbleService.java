@@ -212,7 +212,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         if (s == null || s.isEmpty()) return null;
         try {
             String[] p = s.split(",");
-            if (p.length != 4 && p.length != 6) return null;
+            if (p.length != 4 && p.length != 6 && p.length != 7) return null;
             float[] g = new float[p.length];
             for (int i = 0; i < p.length; i++) g[i] = Float.parseFloat(p[i].trim());
             return g;
