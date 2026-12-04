@@ -22,6 +22,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 <header class="top">
   <h1>Trợ lý Cờ Tướng</h1>
+  <button class="ib" id="bCap" title="Tự nhận nước từ màn hình" hidden>📷</button>
   <button class="ib" id="bUndo" title="Hoàn tác">↶ Lùi</button>
   <button class="ib" id="bSet" title="Cài đặt / ván mới">⚙ Ván</button>
 </header>
@@ -108,6 +109,39 @@ details.moves summary{cursor:pointer;color:var(--muted);font-size:14px}
       <button id="mClose">Đóng</button>
     </div>
     <p class="muted" style="margin-top:12px">“Đóng” giữ nguyên ván đang chơi và chỉ áp dụng cài đặt. “Xếp thế cờ” dùng khi bạn mở trợ lý giữa chừng một ván.</p>
+  </div>
+</div>
+<div class="modal" id="capModal">
+  <div class="sheet">
+    <h3>📷 Tự nhận nước từ màn hình</h3>
+    <p id="capState" class="muted"></p>
+    <ol class="muted" style="padding-left:18px;margin:8px 0">
+      <li>Bấm <b>Bật ghi màn hình</b> và chọn cho phép (toàn bộ màn hình).</li>
+      <li>Mở app cờ, bắt đầu <b>ván mới</b> (quân ở thế ban đầu), rồi bấm <b>Căn chỉnh bàn cờ</b>.</li>
+      <li>Chạm vào tâm quân <b>Xe góc trên bên trái</b>, rồi tâm quân <b>Xe góc dưới bên phải</b>.</li>
+      <li>Xong. Cứ chơi bình thường, trợ lý tự nhận nước và bong bóng hiện nước nên đi.</li>
+    </ol>
+    <div class="row"><label>Tự động nhận nước</label><div class="seg" id="sAuto"><button data-v="1">Bật</button><button data-v="0">Tắt</button></div></div>
+    <div class="acts">
+      <button class="pri" id="cStart">Bật ghi màn hình</button>
+      <button id="cCal">Căn chỉnh bàn cờ</button>
+    </div>
+    <div class="acts"><button id="cStop">Tắt ghi màn hình</button><button id="cClose">Đóng</button></div>
+    <p class="muted" style="margin-top:10px">Mẹo: để bong bóng ở mép màn hình, ngoài bàn cờ. Khi bảng phân tích đang mở mà che bàn cờ, trợ lý tạm ngừng đọc màn hình.</p>
+  </div>
+</div>
+<style>
+#calWrap{position:relative;margin-top:8px}
+#calImg{width:100%;display:block;border-radius:8px}
+#calSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#calStep{font-weight:600;margin:4px 0}
+</style>
+<div class="modal" id="calModal">
+  <div class="sheet">
+    <h3>Căn chỉnh bàn cờ</h3>
+    <p id="calStep"></p>
+    <div id="calWrap"><img id="calImg" alt="Ảnh chụp màn hình"><svg id="calSvg"></svg></div>
+    <div class="acts"><button id="calRedo">Làm lại</button><button class="pri" id="calOk" disabled>Xác nhận</button><button id="calCancel">Hủy</button></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -552,7 +586,7 @@ function requestAnalysis(){
   setTimeout(()=>{if(id!==ui.reqId)return;fallbackEngine=fallbackEngine||EngineCore();onResult(analyzeCore(fallbackEngine,d));},60);
 }
 function cancelAnalysis(){ui.reqId++;ui.analyzing=false;if(busy&&worker){worker.terminate();worker=null;busy=false;}}
-function onResult(res){if(res.id!==ui.reqId)return;ui.analyzing=false;ui.analysis=res;renderBoard();renderPanels();}
+function onResult(res){if(res.id!==ui.reqId)return;ui.analyzing=false;ui.analysis=res;renderBoard();renderPanels();updateBubble();}
 
 // ---------- explanations ----------
 function seqChips(board, side, pv){
@@ -635,8 +669,11 @@ function renderStatus(){
   if(ui.editing){el.className='status';el.innerHTML='✎ Đang xếp thế cờ: chọn quân bên dưới rồi chạm vào ô. Chạm lại để xóa.';return;}
   if(gameOver()){const w=-S.side;el.className='status';el.innerHTML=`${dot(w)}<b>${w===S.myColor?'Bạn thắng!':'Đối thủ thắng.'}</b> ${colorName(S.side)} hết nước đi.`;return;}
   const mine=S.side===S.myColor;el.className='status'+(mine?' mine':'');
+  const camTag=(typeof HAS_ANDROID!=='undefined'&&HAS_ANDROID&&capOn&&CAL&&det.auto)?' <span class="muted" style="margin-left:auto">📷 tự nhận'+(det.lastMis>2?' · lệch '+det.lastMis+' ô':'')+'</span>':'';
   el.innerHTML=mine?`${dot(S.side)}<b>Lượt bạn (${colorName(S.side)})</b>${inCheck(S.board,S.side)?' · <span class="danger">đang bị chiếu</span>':''}`
                    :`${dot(S.side)}<span><b>Lượt đối thủ (${colorName(S.side)})</b>: chạm quân rồi chạm ô để nhập nước họ vừa đi.</span>`;
+  if(camTag&&!mine)el.innerHTML=`${dot(S.side)}<span><b>Lượt đối thủ (${colorName(S.side)})</b>: đang chờ họ đi trên màn hình.</span>`;
+  el.innerHTML+=camTag;
 }
 function renderPanels(){
   const op=$('oppPanel'),my=$('myPanel');
@@ -671,6 +708,7 @@ function refresh(){
   renderBoard();renderStatus();renderMoves();save();
   if(!ui.editing&&!gameOver()&&S.side===S.myColor)requestAnalysis();else cancelAnalysis();
   renderPanels();
+  if(typeof updateBubble==='function')updateBubble();
 }
 
 // ---------- controls ----------
@@ -701,6 +739,104 @@ $('eDone').onclick=()=>{
   if(inCheck(S.board,-ui.editSide)){toast('Thế cờ không hợp lệ: bên vừa đi đang bị chiếu.');return;}
   S.side=ui.editSide;S.hist=[];ui.editing=false;ui.analysis=null;ui.myLast=null;$('palette').classList.remove('on');$('editbar').classList.remove('on');refresh();
 };
+// ---------- screen recognition (Android app only) ----------
+const HAS_ANDROID = !!(window.Android && window.Android.hasCapture);
+let CAL=null; try{CAL=JSON.parse(localStorage.getItem('xq-cal-v1')||'null');}catch(e){}
+let capOn=false, det={auto:true,key:'',count:0,resetCount:0,lastMis:0};
+try{det.auto=localStorage.getItem('xq-auto')!=='0';}catch(e){}
+function setBubble(t){if(HAS_ANDROID){try{Android.setBubbleText(t||'');}catch(e){}}}
+function updateBubble(){
+  if(!HAS_ANDROID)return;
+  if(ui.editing||gameOver()){setBubble('');return;}
+  if(S.side===S.myColor){if(ui.analysis&&ui.analysis.best&&ui.analysis.best.move)setBubble(notation(S.board,ui.analysis.best.move).s);else setBubble('…');}
+  else setBubble('');
+}
+function capStateText(){return (capOn?'● Đang ghi màn hình':'○ Chưa ghi màn hình')+' · '+(CAL?'đã căn chỉnh bàn cờ':'chưa căn chỉnh');}
+window.onCaptureState=on=>{capOn=!!on;$('capState').textContent=capStateText();renderStatus();};
+function featVec(f){return [f[0],f[1],f[2],f[3]*0.6,f[4]*0.6,f[5]];}
+function trainCal(feats,grid){
+  if(!Array.isArray(feats)||feats.length!==90||feats.some(f=>!f))return {err:'Không đọc được ảnh bàn cờ. Hãy thử căn chỉnh lại.'};
+  let top=0,bot=0;for(let d=0;d<27;d++)top+=feats[d][3];for(let d=63;d<90;d++)bot+=feats[d][3];
+  const flip=top>bot;
+  const X=feats.map(featVec),y=X.map((_,d)=>Math.sign(START[flip?89-d:d]));
+  const dim=X[0].length,mu=[],sd=[];
+  for(let j=0;j<dim;j++){let m=0;X.forEach(x=>m+=x[j]);m/=90;let v=0;X.forEach(x=>v+=(x[j]-m)**2);mu.push(m);sd.push(Math.sqrt(v/90)||1);}
+  const Z=X.map(x=>x.map((v,j)=>(v-mu[j])/sd[j]));
+  const cal={grid,flip,Z,y,mu,sd};
+  let err=0;for(let d=0;d<90;d++)if(classify(cal,Z[d],d)!==y[d])err++;
+  if(err>4)return {err:`Nhận diện chưa khớp (sai ${err}/90 ô). Hãy chắc là app cờ đang ở thế ban đầu và bạn chạm đúng tâm hai quân Xe góc.`};
+  return {cal};
+}
+function classify(cal,z,skip){
+  const ds=[];for(let i=0;i<90;i++){if(i===skip)continue;let s=0;for(let j=0;j<z.length;j++)s+=(z[j]-cal.Z[i][j])**2;ds.push([s,cal.y[i]]);}
+  ds.sort((a,b)=>a[0]-b[0]);const v={};for(let k=0;k<3;k++)v[ds[k][1]]=(v[ds[k][1]]||0)+1;
+  let best=ds[0][1],bc=0;for(const key in v)if(v[key]>bc){bc=v[key];best=+key;}return best;
+}
+function observe(feats){
+  const obs=new Array(90).fill(null);
+  for(let d=0;d<90;d++){const f=feats[d];if(!f)continue;const x=featVec(f);const z=x.map((v,j)=>(v-CAL.mu[j])/CAL.sd[j]);obs[CAL.flip?89-d:d]=classify(CAL,z,-1);}
+  return obs;
+}
+function mism(obs,board){let m=0;for(let i=0;i<90;i++)if(obs[i]!==null&&obs[i]!==Math.sign(board[i]))m++;return m;}
+window.onScreenFeatures=feats=>{
+  if(!CAL||!det.auto||ui.editing||!Array.isArray(feats))return;
+  const obs=observe(feats),m0=mism(obs,S.board);det.lastMis=m0;
+  if(m0<=1){det.key='';det.count=0;det.resetCount=0;return;}
+  // a fresh game on screen?
+  if(S.hist.length&&m0>=4&&mism(obs,START)<=1){if(++det.resetCount>=2){S.board=START.slice();S.side=1;S.hist=[];ui.analysis=null;ui.myLast=null;det.resetCount=0;det.lastMis=0;toast('Phát hiện ván mới trên màn hình');refresh();}return;}
+  if(gameOver())return;
+  let found=null;
+  const l1=legalFrom(S.board,S.side);let bestM=99,bestMv=0,second=99;
+  for(const mv of l1){const m=mism(obs,after(S.board,S.side,mv));if(m<bestM){second=bestM;bestM=m;bestMv=mv;}else if(m<second)second=m;}
+  if(bestM<=1&&m0-bestM>=2&&second>bestM)found=[bestMv];
+  else if(m0>=3){
+    let bm=99,bp=null,sec=99;
+    for(const a of l1){const b1=after(S.board,S.side,a);if(mism(obs,b1)>m0)continue;
+      for(const b of legalFrom(b1,-S.side)){const m=mism(obs,after(b1,-S.side,b));if(m<bm){sec=bm;bm=m;bp=[a,b];}else if(m<sec)sec=m;}}
+    if(bp&&bm<=1&&sec>bm)found=bp;
+  }
+  if(!found){det.key='';det.count=0;renderStatus();return;}
+  const key=found.join(',');
+  if(key===det.key)det.count++;else{det.key=key;det.count=1;}
+  if(det.count>=2){det.key='';det.count=0;for(const mv of found)doMove(mv);}
+};
+// calibration UI
+let calPts=[];
+window.onSnapshot=b64=>{calPts=[];$('calImg').src='data:image/jpeg;base64,'+b64;$('calModal').classList.add('on');drawCal();};
+function drawCal(){
+  const img=$('calImg'),W=img.naturalWidth||1,H=img.naturalHeight||1,svg=$('calSvg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  $('calStep').textContent=calPts.length===0?'Bước 1/2: chạm vào tâm quân Xe ở góc TRÊN bên trái.':calPts.length===1?'Bước 2/2: chạm vào tâm quân Xe ở góc DƯỚI bên phải.':'Kiểm tra: các chấm xanh phải nằm đúng tâm mọi giao điểm. Đúng thì bấm Xác nhận.';
+  let s='';
+  if(calPts.length===2){const [a,b]=calPts;for(let r=0;r<10;r++)for(let c=0;c<9;c++){const x=(a[0]+(b[0]-a[0])*c/8)*W,y=(a[1]+(b[1]-a[1])*r/9)*H;s+=`<circle cx="${x}" cy="${y}" r="${W/90}" fill="#1f9d55" opacity=".85"/>`;}}
+  for(const p of calPts)s+=`<circle cx="${p[0]*W}" cy="${p[1]*H}" r="${W/45}" fill="none" stroke="#e74c3c" stroke-width="${W/200}"/>`;
+  svg.innerHTML=s;$('calOk').disabled=calPts.length!==2;
+}
+$('calImg').addEventListener('load',drawCal);
+$('calImg').addEventListener('click',e=>{if(calPts.length>=2)return;const r=e.target.getBoundingClientRect();calPts.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawCal();});
+$('calRedo').onclick=()=>{calPts=[];drawCal();};
+$('calCancel').onclick=()=>$('calModal').classList.remove('on');
+$('calOk').onclick=()=>{
+  const g=calPts.flat().map(v=>v.toFixed(5)).join(',');
+  let feats=null;try{feats=JSON.parse(Android.snapshotFeatures(g));}catch(e){}
+  const r=trainCal(feats,g);
+  if(r.err){toast(r.err);return;}
+  CAL=r.cal;try{localStorage.setItem('xq-cal-v1',JSON.stringify(CAL));}catch(e){}
+  Android.setGrid(g);$('calModal').classList.remove('on');
+  S.board=START.slice();S.side=1;S.hist=[];ui.analysis=null;ui.myLast=null;refresh();
+  toast('Đã căn chỉnh xong. Cứ chơi bình thường, trợ lý sẽ tự nhận nước.');
+};
+if(HAS_ANDROID){
+  $('bCap').hidden=false;
+  try{capOn=Android.isCapturing();}catch(e){}
+  if(CAL){try{Android.setGrid(CAL.grid);}catch(e){}}
+  $('bCap').onclick=()=>{$('capState').textContent=capStateText();segSet('sAuto',det.auto?1:0);$('capModal').classList.add('on');};
+  segInit('sAuto');
+  $('sAuto').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{det.auto=b.dataset.v==='1';try{localStorage.setItem('xq-auto',det.auto?'1':'0');}catch(e){}renderStatus();}));
+  $('cStart').onclick=()=>{$('capModal').classList.remove('on');Android.startCapture();};
+  $('cStop').onclick=()=>{Android.stopCapture();capOn=false;$('capState').textContent=capStateText();renderStatus();};
+  $('cCal').onclick=()=>{if(!capOn){toast('Hãy bật ghi màn hình trước.');return;}$('capModal').classList.remove('on');Android.requestSnapshot();};
+  $('cClose').onclick=()=>$('capModal').classList.remove('on');
+}
 // boot
 let firstRun=true;try{firstRun=!localStorage.getItem('xq-assist-v1');}catch(e){}
 refresh();

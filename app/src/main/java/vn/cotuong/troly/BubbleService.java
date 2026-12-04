@@ -1,40 +1,50 @@
 package vn.cotuong.troly;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
-public class BubbleService extends Service {
+public class BubbleService extends Service implements ScreenWatcher.Listener {
 
+    static final String ACTION_STOP = "vn.cotuong.troly.STOP";
+    static final String ACTION_CAPTURE = "vn.cotuong.troly.CAPTURE";
     private static final String CHANNEL = "bubble";
-    private static final String ACTION_STOP = "vn.cotuong.troly.STOP";
 
+    private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private TextView bubble;
     private LinearLayout panel;
@@ -44,6 +54,9 @@ public class BubbleService extends Service {
     private float density;
     private final float[] heights = {0.5f, 0.7f, 0.9f};
     private int heightIdx = 1;
+    private ScreenWatcher watcher;
+    private float[] grid;
+    private Notification notification;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -55,10 +68,14 @@ public class BubbleService extends Service {
         super.onCreate();
         density = getResources().getDisplayMetrics().density;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        startAsForeground();
+        watcher = new ScreenWatcher(this);
+        grid = parseGrid(prefs().getString("grid", ""));
+        watcher.grid = grid;
+        startAsForeground(false);
         createBubble();
         createPanel();
         wm.addView(bubble, bubbleLp);
+        updateWatchRegions();
     }
 
     @Override
@@ -67,7 +84,14 @@ public class BubbleService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && ACTION_CAPTURE.equals(intent.getAction())) {
+            handleCaptureResult(intent);
+        }
         return START_STICKY;
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("troly", MODE_PRIVATE);
     }
 
     private int dp(float v) {
@@ -80,56 +104,238 @@ public class BubbleService extends Service {
                 : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
-    private void startAsForeground() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Bong bóng trợ lý", NotificationManager.IMPORTANCE_LOW);
-            nm.createNotificationChannel(ch);
-        }
-        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), piFlags);
-        Intent stop = new Intent(this, BubbleService.class).setAction(ACTION_STOP);
-        PendingIntent stopPi = PendingIntent.getService(this, 1, stop, piFlags);
+    private DisplayMetrics realMetrics() {
+        DisplayMetrics m = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(m);
+        return m;
+    }
 
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        b.setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Trợ lý Cờ Tướng đang bật")
-                .setContentText("Chạm bong bóng để mở bảng phân tích")
-                .setContentIntent(open)
-                .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, "Tắt", stopPi).build());
-        Notification n = b.build();
+    // ---------------- Foreground notification ----------------
+    private void startAsForeground(boolean capture) {
+        if (notification == null) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL, "Bong bóng trợ lý", NotificationManager.IMPORTANCE_LOW);
+                nm.createNotificationChannel(ch);
+            }
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), piFlags);
+            Intent stop = new Intent(this, BubbleService.class).setAction(ACTION_STOP);
+            PendingIntent stopPi = PendingIntent.getService(this, 1, stop, piFlags);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+            b.setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("Trợ lý Cờ Tướng đang bật")
+                    .setContentText("Chạm bong bóng để mở bảng phân tích")
+                    .setContentIntent(open)
+                    .setOngoing(true)
+                    .addAction(new Notification.Action.Builder(null, "Tắt", stopPi).build());
+            notification = b.build();
+        }
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+            if (capture) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+            startForeground(1, notification, type);
+        } else if (Build.VERSION.SDK_INT >= 29 && capture) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
-            startForeground(1, n);
+            startForeground(1, notification);
+        }
+    }
+
+    // ---------------- Screen capture ----------------
+    private void handleCaptureResult(Intent intent) {
+        int code = intent.getIntExtra("code", Activity.RESULT_CANCELED);
+        Intent data = intent.getParcelableExtra("data");
+        if (code != Activity.RESULT_OK || data == null) {
+            Toast.makeText(this, "Bạn chưa cho phép ghi màn hình", Toast.LENGTH_SHORT).show();
+            notifyCapture(false);
+            return;
+        }
+        try {
+            startAsForeground(true);
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            MediaProjection mp = mpm.getMediaProjection(code, data);
+            if (mp == null) throw new IllegalStateException("projection null");
+            DisplayMetrics m = realMetrics();
+            watcher.start(mp, m.widthPixels, m.heightPixels, m.densityDpi);
+            updateWatchRegions();
+            Toast.makeText(this, "Đã bật theo dõi màn hình", Toast.LENGTH_SHORT).show();
+            notifyCapture(true);
+            main.postDelayed(this::expand, 400);
+        } catch (Exception e) {
+            Toast.makeText(this, "Không bật được ghi màn hình: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            notifyCapture(false);
+        }
+    }
+
+    private void notifyCapture(boolean on) {
+        if (web != null) web.evaluateJavascript("window.onCaptureState&&window.onCaptureState(" + on + ")", null);
+    }
+
+    @Override
+    public void onFeatures(String json) {
+        main.post(() -> {
+            if (web != null) web.evaluateJavascript("window.onScreenFeatures&&window.onScreenFeatures(" + json + ")", null);
+        });
+    }
+
+    @Override
+    public void onSnapshot(String b64) {
+        main.post(() -> {
+            expand();
+            if (web != null) web.evaluateJavascript("window.onSnapshot&&window.onSnapshot('" + b64 + "')", null);
+        });
+    }
+
+    @Override
+    public void onStopped() {
+        main.post(() -> {
+            notifyCapture(false);
+            try {
+                startAsForeground(false);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private static float[] parseGrid(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            String[] p = s.split(",");
+            if (p.length != 4) return null;
+            float[] g = new float[4];
+            for (int i = 0; i < 4; i++) g[i] = Float.parseFloat(p[i].trim());
+            return g;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Tells the watcher which part of the screen it may read, so our own windows never confuse it. */
+    private void updateWatchRegions() {
+        if (watcher == null) return;
+        DisplayMetrics m = realMetrics();
+        float W = m.widthPixels, H = m.heightPixels;
+        if (expanded) {
+            watcher.exclude = null;
+            if (grid == null) {
+                watcher.processAllowed = false;
+                return;
+            }
+            float cellY = Math.abs(grid[3] - grid[1]) / 9f;
+            float top = Math.min(grid[1], grid[3]) - cellY, bottom = Math.max(grid[1], grid[3]) + cellY;
+            float pTop = panelLp.y / H, pBottom = (panelLp.y + panelLp.height) / H;
+            watcher.processAllowed = pBottom < top || pTop > bottom;
+        } else {
+            watcher.processAllowed = true;
+            int size = bubbleLp.width, pad = dp(10);
+            watcher.exclude = new float[]{(bubbleLp.x - pad) / W, (bubbleLp.y - pad) / H,
+                    (bubbleLp.x + size + pad) / W, (bubbleLp.y + size + pad) / H};
+        }
+    }
+
+    // ---------------- JS bridge ----------------
+    public class Bridge {
+        @JavascriptInterface
+        public boolean hasCapture() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean isCapturing() {
+            return watcher.isRunning();
+        }
+
+        @JavascriptInterface
+        public void startCapture() {
+            main.post(() -> {
+                collapse();
+                Intent i = new Intent(BubbleService.this, CaptureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            });
+        }
+
+        @JavascriptInterface
+        public void stopCapture() {
+            main.post(() -> {
+                watcher.stop();
+                onStopped();
+            });
+        }
+
+        @JavascriptInterface
+        public void requestSnapshot() {
+            main.post(() -> {
+                if (!watcher.isRunning()) return;
+                collapse();
+                watcher.requestSnapshot(1300);
+            });
+        }
+
+        @JavascriptInterface
+        public String snapshotFeatures(String g) {
+            float[] gg = parseGrid(g);
+            return gg == null ? "null" : watcher.featuresForSnapshot(gg);
+        }
+
+        @JavascriptInterface
+        public void setGrid(String g) {
+            grid = parseGrid(g);
+            watcher.grid = grid;
+            prefs().edit().putString("grid", grid == null ? "" : g).apply();
+            main.post(BubbleService.this::updateWatchRegions);
+        }
+
+        @JavascriptInterface
+        public void setBubbleText(String t) {
+            main.post(() -> applyBubbleText(t));
+        }
+
+        @JavascriptInterface
+        public void collapse() {
+            main.post(BubbleService.this::collapse);
         }
     }
 
     // ---------------- Bubble ----------------
+    private void applyBubbleText(String t) {
+        if (bubble == null) return;
+        GradientDrawable g = (GradientDrawable) bubble.getBackground();
+        if (t == null || t.isEmpty()) {
+            bubble.setText("帥");
+            bubble.setTextSize(24);
+            bubble.setTextColor(Color.parseColor("#B8322A"));
+            g.setStroke(dp(3), Color.parseColor("#B8322A"));
+        } else {
+            bubble.setText(t);
+            bubble.setTextSize(t.length() > 4 ? 13 : 15);
+            bubble.setTextColor(Color.parseColor("#14532D"));
+            g.setStroke(dp(4), Color.parseColor("#1F9D55"));
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private void createBubble() {
         bubble = new TextView(this);
-        bubble.setText("帥");
-        bubble.setTextSize(24);
         bubble.setTypeface(Typeface.DEFAULT_BOLD);
-        bubble.setTextColor(Color.parseColor("#B8322A"));
         bubble.setGravity(Gravity.CENTER);
+        bubble.setSingleLine(true);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(Color.parseColor("#FDF3DC"));
-        g.setStroke(dp(3), Color.parseColor("#B8322A"));
         bubble.setBackground(g);
         bubble.setElevation(dp(6));
+        applyBubbleText("");
 
         int size = dp(58);
         bubbleLp = new WindowManager.LayoutParams(size, size, overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         bubbleLp.gravity = Gravity.TOP | Gravity.START;
         DisplayMetrics m = getResources().getDisplayMetrics();
-        bubbleLp.x = m.widthPixels - size - dp(8);
-        bubbleLp.y = m.heightPixels / 3;
+        bubbleLp.x = m.widthPixels - size - dp(4);
+        bubbleLp.y = m.heightPixels / 6;
 
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         bubble.setOnTouchListener(new View.OnTouchListener() {
@@ -162,6 +368,7 @@ public class BubbleService extends Service {
                             int w = bubble.getWidth();
                             bubbleLp.x = (bubbleLp.x + w / 2 < dm.widthPixels / 2) ? dp(4) : dm.widthPixels - w - dp(4);
                             safeUpdate(bubble, bubbleLp);
+                            updateWatchRegions();
                         } else {
                             expand();
                         }
@@ -173,7 +380,7 @@ public class BubbleService extends Service {
     }
 
     // ---------------- Panel ----------------
-    @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
+    @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility", "JavascriptInterface"})
     private void createPanel() {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -191,13 +398,14 @@ public class BubbleService extends Service {
         title.setTextColor(Color.parseColor("#EFE8DC"));
         title.setTextSize(13);
         title.setSingleLine(true);
-        header.addView(title, new LinearLayout.LayoutParams(0, -1, 1f));
         title.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(title, new LinearLayout.LayoutParams(0, -1, 1f));
 
         header.addView(headerBtn("⇕", v -> {
             heightIdx = (heightIdx + 1) % heights.length;
             panelLp.height = (int) (getResources().getDisplayMetrics().heightPixels * heights[heightIdx]);
             safeUpdate(panel, panelLp);
+            updateWatchRegions();
         }));
         header.addView(headerBtn("—", v -> collapse()));
         header.addView(headerBtn("✕", v -> stopSelf()));
@@ -211,6 +419,7 @@ public class BubbleService extends Service {
         s.setAllowFileAccess(false);
         web.setWebViewClient(new WebViewClient());
         web.setBackgroundColor(Color.parseColor("#F6F1E7"));
+        web.addJavascriptInterface(new Bridge(), "Android");
         web.loadDataWithBaseURL("https://troly-cotuong.local/", readAsset("index.html"), "text/html", "UTF-8", null);
         FrameLayout holder = new FrameLayout(this);
         holder.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -219,12 +428,11 @@ public class BubbleService extends Service {
         DisplayMetrics m = getResources().getDisplayMetrics();
         panelLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
                 (int) (m.heightPixels * heights[heightIdx]), overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         panelLp.gravity = Gravity.TOP | Gravity.START;
         panelLp.y = dp(24);
 
-        // drag the header to move the panel up/down
         header.setOnTouchListener(new View.OnTouchListener() {
             float downY;
             int startY;
@@ -241,6 +449,9 @@ public class BubbleService extends Service {
                         panelLp.y = Math.max(0, Math.min(maxY, startY + (int) (e.getRawY() - downY)));
                         safeUpdate(panel, panelLp);
                         return true;
+                    case MotionEvent.ACTION_UP:
+                        updateWatchRegions();
+                        return true;
                 }
                 return false;
             }
@@ -254,8 +465,7 @@ public class BubbleService extends Service {
         b.setTextColor(Color.parseColor("#EFE8DC"));
         b.setGravity(Gravity.CENTER);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(46), -1);
-        b.setLayoutParams(p);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(46), -1));
         return b;
     }
 
@@ -263,15 +473,23 @@ public class BubbleService extends Service {
         if (expanded) return;
         expanded = true;
         safeRemove(bubble);
-        wm.addView(panel, panelLp);
+        try {
+            wm.addView(panel, panelLp);
+        } catch (Exception ignored) {
+        }
         web.onResume();
+        updateWatchRegions();
     }
 
     private void collapse() {
         if (!expanded) return;
         expanded = false;
         safeRemove(panel);
-        wm.addView(bubble, bubbleLp);
+        try {
+            wm.addView(bubble, bubbleLp);
+        } catch (Exception ignored) {
+        }
+        updateWatchRegions();
     }
 
     private void safeUpdate(View v, WindowManager.LayoutParams lp) {
@@ -302,6 +520,7 @@ public class BubbleService extends Service {
 
     @Override
     public void onDestroy() {
+        if (watcher != null) watcher.stop();
         safeRemove(bubble);
         safeRemove(panel);
         if (web != null) web.destroy();
