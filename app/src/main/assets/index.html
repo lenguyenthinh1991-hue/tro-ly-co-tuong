@@ -610,7 +610,7 @@ function requestAnalysis(){
   setTimeout(()=>{if(id!==ui.reqId)return;fallbackEngine=fallbackEngine||EngineCore();onResult(analyzeCore(fallbackEngine,d));},60);
 }
 function cancelAnalysis(){ui.reqId++;ui.analyzing=false;if(busy&&worker){worker.terminate();worker=null;busy=false;}}
-function onResult(res){if(res.id!==ui.reqId)return;ui.analyzing=false;ui.analysis=res;renderBoard();renderPanels();updateBubble();}
+function onResult(res){if(res.id!==ui.reqId)return;ui.analyzing=false;ui.analysis=res;renderBoard();renderPanels();updateBubble();if(typeof maybeAutoPlay==='function')maybeAutoPlay();}
 
 // ---------- explanations ----------
 function seqChips(board, side, pv){
@@ -893,6 +893,18 @@ function autoPlay(mv){
   const id=++playId,a=screenPt(mv>>7),b=screenPt(mv&127);
   pendingPlay[id]={mv,len:S.hist.length};
   Android.playMove(a[0],a[1],b[0],b[1],id);
+}
+let autoOn=false,autoPlayedFor=null;
+if(HAS_ANDROID){try{autoOn=!!Android.isAutoPlay();}catch(e){}}
+window.onAutoPlay=on=>{autoOn=!!on;if(autoOn)maybeAutoPlay();};
+function maybeAutoPlay(){
+  if(!autoOn||!HAS_ANDROID||ui.editing||gameOver()||S.side!==S.myColor)return;
+  const a=ui.analysis;if(!a||!a.best||!a.best.move||autoPlayedFor===a)return;
+  if(!CAL){toast('Auto cần căn chỉnh bàn cờ trước (nút 📷).');return;}
+  let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
+  if(!ok){toast('Auto cần bật quyền Trợ năng để tự đi quân.');try{Android.setAutoPlay(false);}catch(e){}Android.openAccessibilitySettings();return;}
+  autoPlayedFor=a;
+  setTimeout(()=>{if(ui.analysis===a&&S.side===S.myColor)autoPlay(a.best.move);},250);
 }
 window.playSuggested=()=>{
   if(S.side!==S.myColor||!ui.analysis||!ui.analysis.best||!ui.analysis.best.move){toast('Chưa có nước đề xuất.');return;}

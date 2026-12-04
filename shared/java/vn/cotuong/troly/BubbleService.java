@@ -48,8 +48,9 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private TextView bubble;
-    private TextView goBtn;
-    private boolean hasSuggestion = false;
+    private TextView goBtn, autoBtn;
+    private boolean hasSuggestion = false, autoOn = false;
+    private WindowManager.LayoutParams autoLp;
     private LinearLayout panel;
     private WebView web;
     private WindowManager.LayoutParams bubbleLp, panelLp;
@@ -73,13 +74,14 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         watcher = new ScreenWatcher(this);
         grid = parseGrid(prefs().getString("grid", ""));
+        autoOn = prefs().getBoolean("auto_play", false);
         watcher.grid = grid;
         startAsForeground(false);
         createBubble();
         createPanel();
         wm.addView(bubble, bubbleLp);
         createGoButton();
-        updateWatchRegions();
+        showGo(false);
     }
 
     @Override
@@ -239,6 +241,11 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                 l = Math.min(l, goLp.x - pad);
                 r = Math.max(r, goLp.x + goLp.width + pad);
             }
+            if (autoBtn != null && autoBtn.isAttachedToWindow()) {
+                l = Math.min(l, autoLp.x - pad);
+                r = Math.max(r, autoLp.x + autoLp.width + pad);
+                b = Math.max(b, autoLp.y + autoLp.height + pad);
+            }
             watcher.exclude = new float[]{l / W, t / H, r / W, b / H};
         }
     }
@@ -292,7 +299,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             grid = parseGrid(g);
             watcher.grid = grid;
             prefs().edit().putString("grid", grid == null ? "" : g).apply();
-            main.post(BubbleService.this::updateWatchRegions);
+            main.post(() -> showGo(hasSuggestion));
         }
 
         @JavascriptInterface
@@ -303,6 +310,16 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         @JavascriptInterface
         public void collapse() {
             main.post(BubbleService.this::collapse);
+        }
+
+        @JavascriptInterface
+        public boolean isAutoPlay() {
+            return autoOn;
+        }
+
+        @JavascriptInterface
+        public void setAutoPlay(boolean on) {
+            main.post(() -> setAuto(on));
         }
 
         @JavascriptInterface
@@ -394,6 +411,39 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         goLp.gravity = Gravity.TOP | Gravity.START;
+
+        autoBtn = new TextView(this);
+        autoBtn.setTextSize(13);
+        autoBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        autoBtn.setGravity(Gravity.CENTER);
+        autoBtn.setElevation(dp(6));
+        autoBtn.setOnClickListener(v -> setAuto(!autoOn));
+        autoLp = new WindowManager.LayoutParams(dp(66), dp(34), overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        autoLp.gravity = Gravity.TOP | Gravity.START;
+        styleAuto();
+    }
+
+    private void styleAuto() {
+        if (autoBtn == null) return;
+        autoBtn.setText(autoOn ? "AUTO ✓" : "AUTO");
+        autoBtn.setTextColor(autoOn ? Color.WHITE : Color.parseColor("#2B2520"));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.parseColor(autoOn ? "#1F7A4D" : "#FDF3DC"));
+        g.setStroke(dp(2), Color.parseColor(autoOn ? "#1F7A4D" : "#A8803F"));
+        g.setCornerRadius(dp(17));
+        autoBtn.setBackground(g);
+    }
+
+    private void setAuto(boolean on) {
+        autoOn = on;
+        prefs().edit().putBoolean("auto_play", on).apply();
+        styleAuto();
+        showGo(hasSuggestion);
+        Toast.makeText(this, on ? "Auto: tự đi nước đề xuất" : "Auto tắt: bấm ▶ Đi để đi", Toast.LENGTH_SHORT).show();
+        if (web != null) web.evaluateJavascript("window.onAutoPlay&&window.onAutoPlay(" + on + ")", null);
     }
 
     private void positionGo() {
@@ -402,21 +452,31 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         boolean right = bubbleLp.x + bubbleLp.width / 2 > dm.widthPixels / 2;
         goLp.x = right ? bubbleLp.x - goLp.width - dp(6) : bubbleLp.x + bubbleLp.width + dp(6);
         goLp.y = bubbleLp.y + (bubbleLp.height - goLp.height) / 2;
+        if (autoLp != null) {
+            autoLp.x = goLp.x;
+            autoLp.y = goLp.y + goLp.height + dp(6);
+        }
     }
 
     private void showGo(boolean show) {
         if (goBtn == null) return;
-        if (show && !expanded && hasSuggestion) {
-            positionGo();
-            if (goBtn.isAttachedToWindow()) safeUpdate(goBtn, goLp);
+        positionGo();
+        placeOverlay(goBtn, goLp, show && !expanded && hasSuggestion && !autoOn);
+        placeOverlay(autoBtn, autoLp, !expanded && grid != null);
+        updateWatchRegions();
+    }
+
+    private void placeOverlay(View v, WindowManager.LayoutParams lp, boolean visible) {
+        if (v == null) return;
+        if (visible) {
+            if (v.isAttachedToWindow()) safeUpdate(v, lp);
             else try {
-                wm.addView(goBtn, goLp);
+                wm.addView(v, lp);
             } catch (Exception ignored) {
             }
         } else {
-            safeRemove(goBtn);
+            safeRemove(v);
         }
-        updateWatchRegions();
     }
 
     // ---------------- Bubble ----------------
@@ -482,6 +542,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                         if (!dragging && (Math.abs(dx) > slop || Math.abs(dy) > slop)) dragging = true;
                         if (dragging) {
                             safeRemove(goBtn);
+                            safeRemove(autoBtn);
                             bubbleLp.x = startX + (int) dx;
                             bubbleLp.y = Math.max(0, startY + (int) dy);
                             safeUpdate(bubble, bubbleLp);
@@ -616,6 +677,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         expanded = true;
         safeRemove(bubble);
         safeRemove(goBtn);
+        safeRemove(autoBtn);
         try {
             wm.addView(panel, panelLp);
         } catch (Exception ignored) {
@@ -666,6 +728,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         if (watcher != null) watcher.stop();
         safeRemove(bubble);
         safeRemove(goBtn);
+        safeRemove(autoBtn);
         safeRemove(panel);
         if (web != null) web.destroy();
         super.onDestroy();
