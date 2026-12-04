@@ -958,7 +958,7 @@
   function squadCoverageCard() {
     var s = FM.load();
     var mine = FM.ourPlayers().filter(function (p) { return p.areas && !p.loanOut; });
-    if (mine.length < 8) return card('Độ phủ vị trí', 'info', ['Cần đọc ít nhất 8 cầu thủ trong danh sách đội để phân tích.']);
+    if (mine.length < 8) return card('Độ phủ vị trí', 'info', ['Mới biết vị trí của ' + mine.length + ' cầu thủ, cần ít nhất 8. Mở Squad → danh sách đội (có cột Pos), hoặc Tactics → Formation (danh sách bên phải), cuộn hết và bấm 📷 ở mỗi trang.']);
     var inj = (s.medical || {}).injuries || {};
     var groups = { GK: ['GK'], DC: ['DC'], DL: ['DL', 'WBL'], DR: ['DR', 'WBR'], DM: ['DM'], MC: ['MC'], 'AML/ML': ['AML', 'ML'], 'AMR/MR': ['AMR', 'MR'], AMC: ['AMC'], ST: ['ST'] };
     var items = [], thin = [];
@@ -1264,6 +1264,18 @@
         if (chosen.length) sel['Final Third'] = chosen.join(', ');
       }
       if (groups.length) cards = cards.concat(tacticCards(sel, opp));
+      // squad list beside the pitch: "Ramsay, K" with positions "DRC, WBR" on the line below
+      if (!opp) {
+        var got = 0;
+        nameRows(d).forEach(function (r) {
+          if (r.line.cx < 0.5) return;
+          var pl = d.lines.filter(function (l) { return l !== r.line && l.b[1] >= r.line.b[1] && l.b[1] - r.line.b[3] < 0.05 && Math.abs(l.b[0] - r.line.b[0]) < 0.06 && /^(GK|[DMSAFW][A-Z\/ ,]*)$/.test(l.t.trim()); })[0];
+          var p = FM.player(r.name, true); p.ours = true;
+          if (pl) { p.pos = pl.t.trim(); p.areas = posAreas(p.pos); }
+          got++;
+        });
+        if (got) { FM.save(); cards.push(card('Đã ghi nhớ ' + got + ' cầu thủ ở danh sách bên phải', 'info', ['Cuộn danh sách xuống và bấm 📷 tiếp để app nhớ cả đội.'])); }
+      }
       // pitch roles (formation / opposition formation tab)
       var roles = readPitchRoles(d);
       if (roles.length >= 7) {
