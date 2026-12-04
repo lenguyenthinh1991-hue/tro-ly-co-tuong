@@ -101,7 +101,7 @@ details.moves summary{cursor:pointer;color:var(--muted);font-size:14px}
     <h3>Ván cờ</h3>
     <div class="row"><label>Bạn cầm quân</label><div class="seg" id="sColor"><button data-v="1">Đỏ (đi trước)</button><button data-v="-1">Đen</button></div></div>
     <div class="row"><label>Quân của bạn nằm ở</label><div class="seg" id="sSide"><button data-v="bottom">Phía dưới</button><button data-v="top">Phía trên</button></div></div>
-    <div class="row"><label>Thời gian máy suy nghĩ (lâu hơn = mạnh hơn)</label><div class="seg" id="sTime"><button data-v="1500">1,5 giây</button><button data-v="3000">3 giây</button><button data-v="6000">6 giây</button><button data-v="12000">12 giây</button></div></div>
+    <div class="row"><label>Thời gian máy suy nghĩ (lâu hơn = mạnh hơn)</label><div class="seg" id="sTime"><button data-v="auto">Tự động</button><button data-v="1500">1,5 giây</button><button data-v="3000">3 giây</button><button data-v="6000">6 giây</button><button data-v="12000">12 giây</button></div></div>
     <div class="row"><label>Chữ trên quân cờ</label><div class="seg" id="sGlyph"><button data-v="han">Chữ Hán</button><button data-v="viet">Chữ Việt</button></div></div>
     <div class="acts">
       <button class="pri" id="mNew">Ván mới</button>
@@ -407,26 +407,40 @@ function extractPV(maxLen){
   while(stack.length){var e=stack.pop();unmake(e[0],e[1]);}
   return pv;
 }
-function think(timeMs,maxDepth){
-  var t0=now();deadline=t0+timeMs;nodes=0;stopped=false;
+function think(timeMs,maxDepth,opts){
+  // opts (optional): {soft, hard, recapSq}. soft = normal budget, hard = absolute limit.
+  opts=opts||{};
+  var t0=now(),soft=opts.soft||timeMs,hard=opts.hard||timeMs;deadline=t0+hard;nodes=0;stopped=false;
   killers.fill(0);for(var i=0;i<hist.length;i++)hist[i]>>=2;
   maxDepth=maxDepth||64;
   var lm=legalMoves();
-  if(!lm.length)return {move:0,score:-MATE,depth:0,pv:[],nodes:0,mate:true};
-  var best=lm[0],bestScore=0,depthDone=0,pv=[best];
+  if(!lm.length)return {move:0,score:-MATE,depth:0,pv:[],nodes:0,mate:true,reason:'none'};
+  var best=lm[0],bestScore=0,depthDone=0,pv=[best],stable=0,prevScore=0,changedRecently=0,reason='normal';
+  if(lm.length==1){deadline=t0+Math.min(hard,150);reason='forced';}
   for(var d=1;d<=maxDepth;d++){
     iterBest=0;
+    var prevBest=best;
     var sc=ab(d,-INF,INF,0,false);
     if(iterBest){best=iterBest;bestScore=stopped?iterScore:sc;}
     if(stopped)break;
     depthDone=d;
     pv=[];for(var j=0;j<PVL[0];j++)pv.push(PVT[j]);if(pv.length<3){var e=extractPV(d+4);if(e.length>pv.length)pv=e;}if(!pv.length||pv[0]!=best)pv=[best];
-    if(Math.abs(sc)>MATE_BOUND&&d>(MATE-Math.abs(sc))+1)break;
+    if(Math.abs(sc)>MATE_BOUND&&d>(MATE-Math.abs(sc))+1){reason='mate';break;}
     if(lm.length==1&&d>=4)break;
-    if(now()-t0>timeMs*0.5)break;
+    if(d>1){if(best==prevBest)stable++;else{stable=0;changedRecently=2;}}
+    var el=now()-t0,factor=1;
+    if(d>=5){
+      if(changedRecently>0){factor=2;changedRecently--;}
+      if(sc<prevScore-60)factor*=1.6;                 // position getting worse: look deeper
+      if(stable>=4&&d>=8&&factor<=1)factor=0.45;     // same best move for many depths: it's clear
+      if(opts.recapSq>=0&&(best&127)==opts.recapSq&&stable>=2&&d>=6&&factor<=1)factor=0.25; // obvious recapture
+    }
+    prevScore=sc;
+    var budget=Math.min(hard,soft*factor);
+    if(el>budget*0.55){reason=factor<1?'easy':factor>1?'hard':'normal';break;}
   }
   if(pv[0]!=best)pv=[best];
-  return {move:best,score:bestScore,depth:depthDone,pv:pv,nodes:nodes,time:Math.round(now()-t0)};
+  return {move:best,score:bestScore,depth:depthDone,pv:pv,nodes:nodes,time:Math.round(now()-t0),reason:reason};
 }
 function getBoard(){return Array.prototype.slice.call(bd);}
 function getSide(){return side;}
@@ -452,7 +466,7 @@ const nm = p => ['','Tướng','Sĩ','Tượng','Mã','Xe','Pháo',p>0?'Binh':'T
 const colorName = s => s>0?'Đỏ':'Đen';
 const $ = id => document.getElementById(id);
 
-let S = {myColor:1, mySide:'bottom', time:3000, glyph:'han', board:START.slice(), side:1, hist:[]};
+let S = {myColor:1, mySide:'bottom', time:'auto', glyph:'han', board:START.slice(), side:1, hist:[]};
 let ui = {sel:-1, editing:false, pal:5, editSide:1, analysis:null, analyzing:false, reqId:0};
 try{const s=JSON.parse(localStorage.getItem('xq-assist-v1')||'null');if(s&&Array.isArray(s.board)&&s.board.length===90)S=Object.assign(S,s);}catch(e){}
 function save(){try{localStorage.setItem('xq-assist-v1',JSON.stringify(S));}catch(e){}}
@@ -556,13 +570,20 @@ function doMove(mv){
 let worker=null,workerOk=true,busy=false,watchdog=0;
 const WORKER_SRC=EngineCore.toString();
 function analyzeCore(Eng,d){
-  const res={id:d.id};
+  const res={id:d.id},auto=d.time==='auto';
+  let side=auto?300:Math.max(200,d.time*0.15),opts;
+  if(auto){
+    const opening=d.ply<10;
+    opts=opening?{soft:900,hard:2500}:{soft:3000,hard:12000};
+    opts.recapSq=d.recapSq;res.plan=opening?'opening':'auto';
+    if(opening)side=200;
+  }else opts={soft:d.time*0.7,hard:d.time*0.7};
   Eng.setPosition(d.board,d.side,[]);
-  if(!Eng.inCheck(d.side)){Eng.setPosition(d.board,-d.side,[]);const st=Eng.evaluate();const t=Eng.think(Math.max(200,d.time*0.15));res.threat={move:t.move,score:t.score,pv:t.pv,stat:st};}
+  if(!Eng.inCheck(d.side)){Eng.setPosition(d.board,-d.side,[]);const st=Eng.evaluate();const t=Eng.think(side);res.threat={move:t.move,score:t.score,pv:t.pv,stat:st};}
   Eng.setPosition(d.board,d.side,d.hist);
-  res.best=Eng.think(d.time*0.7);
+  res.best=Eng.think(opts.hard,0,opts);
   if(res.best.move){Eng.setPosition(d.board,d.side,[]);Eng.make(res.best.move);
-    if(!Eng.inCheck(-d.side)&&Eng.legalMoves().length){const b2=Eng.getBoard();Eng.setPosition(b2,d.side,[]);const st=Eng.evaluate();const t=Eng.think(Math.max(200,d.time*0.15));res.follow={move:t.move,score:t.score,pv:t.pv,stat:st};}}
+    if(!Eng.inCheck(-d.side)&&Eng.legalMoves().length){const b2=Eng.getBoard();Eng.setPosition(b2,d.side,[]);const st=Eng.evaluate();const t=Eng.think(side);res.follow={move:t.move,score:t.score,pv:t.pv,stat:st};}}
   return res;
 }
 function makeWorker(){
@@ -577,11 +598,13 @@ function makeWorker(){
 let fallbackEngine=null;
 function requestAnalysis(){
   const id=++ui.reqId;ui.analyzing=true;ui.analysis=null;
-  const d={id,board:S.board.slice(),side:S.side,hist:histKeys(),time:S.time};
+  const lastH=S.hist[S.hist.length-1],recapSq=(lastH&&lastH.board[lastH.move&127])?(lastH.move&127):-1;
+  const pieces=S.board.filter(x=>x).length;
+  const d={id,board:S.board.slice(),side:S.side,hist:histKeys(),time:S.time,ply:pieces===32?S.hist.length:99,recapSq};
   if(workerOk){
     if(busy&&worker){worker.terminate();worker=null;}
     if(!worker)worker=makeWorker();
-    if(worker){busy=true;worker.postMessage(d);clearTimeout(watchdog);watchdog=setTimeout(()=>{if(busy){workerOk=false;busy=false;try{worker.terminate();}catch(_){}worker=null;requestAnalysis();}},S.time*1.6+5000);renderPanels();return;}
+    if(worker){busy=true;worker.postMessage(d);clearTimeout(watchdog);watchdog=setTimeout(()=>{if(busy){workerOk=false;busy=false;try{worker.terminate();}catch(_){}worker=null;requestAnalysis();}},maxTime()*1.6+5000);renderPanels();return;}
   }
   renderPanels();
   setTimeout(()=>{if(id!==ui.reqId)return;fallbackEngine=fallbackEngine||EngineCore();onResult(analyzeCore(fallbackEngine,d));},60);
@@ -664,6 +687,14 @@ function explainMine(res){
 }
 
 // ---------- panels ----------
+function maxTime(){return S.time==='auto'?12000:S.time;}
+function thinkNote(res){
+  const t=((res.best.time||0)/1000).toLocaleString('vi-VN',{maximumFractionDigits:1})+' giây';
+  if(S.time!=='auto')return 'Nghĩ '+t;
+  const r=res.best.reason;
+  const why=r==='forced'?'chỉ có một nước':r==='mate'?'đã thấy chiếu bí':res.plan==='opening'?'khai cuộc, đi nhanh':r==='easy'?'nước rõ ràng':r==='hard'?'thế phức tạp, nghĩ lâu hơn':'thời gian thường';
+  return 'Nghĩ '+t+' ('+why+')';
+}
 function dot(s){return `<span class="dot" style="background:${s>0?'var(--red)':'var(--blk)'}"></span>`;}
 function renderStatus(){
   const el=$('status');
@@ -688,7 +719,7 @@ function renderPanels(){
   if(ui.analyzing||!ui.analysis){
     const last=S.hist[S.hist.length-1];
     if(last&&last.side!==S.myColor){const n=notation(last.board,last.move);op.hidden=false;op.innerHTML=`<h2>Đối thủ vừa đi</h2><div class="mv">${n.s} <small>${n.l}</small></div><p class="muted"><span class="spin"></span> Đang phân tích ý đồ…</p>`;}else op.hidden=true;
-    my.innerHTML=`<h2>Đề xuất cho bạn</h2><p><span class="spin"></span> Đang tính (khoảng ${(S.time/1000).toLocaleString('vi-VN')} giây)…</p>`;return;}
+    my.innerHTML=`<h2>Đề xuất cho bạn</h2><p><span class="spin"></span> ${S.time==='auto'?'Đang tính (tự động chọn thời gian)…':'Đang tính (khoảng '+(S.time/1000).toLocaleString('vi-VN')+' giây)…'}</p>`;return;}
   const res=ui.analysis,eo=explainOpponent(res),em=explainMine(res);
   if(eo){op.hidden=false;op.innerHTML=`<h2>Ý đồ của đối thủ</h2><div class="mv">${eo.n.s} <small>${eo.n.l}</small></div><ul>${eo.pts.map(x=>'<li>'+x+'</li>').join('')}</ul>`;}else op.hidden=true;
   if(!em){my.innerHTML='<h2>Đề xuất cho bạn</h2><p>Không còn nước đi hợp lệ.</p>';return;}
@@ -698,7 +729,7 @@ function renderPanels(){
     <div class="evalbar"><i style="width:${pct}%"></i></div><div class="muted">${evalText(sc)}</div>
     <h2 style="margin-top:10px">Vì sao</h2><ul>${em.pts.map(x=>'<li>'+x+'</li>').join('')}</ul>
     <h2 style="margin-top:10px">Diễn biến dự kiến</h2><div class="line">${seqChips(S.board,S.side,res.best.pv)}</div>
-    <p class="muted" style="margin-top:8px">Độ sâu ${res.best.depth} nước · ${(res.best.nodes/1000).toFixed(0)}k thế cờ đã xét</p>`;
+    <p class="muted" style="margin-top:8px">${thinkNote(res)} · độ sâu ${res.best.depth} · ${(res.best.nodes/1000).toFixed(0)}k thế cờ</p>`;
   const auto=typeof canScreenPlay==='function'&&canScreenPlay();
   if(auto)$('bGo').textContent='Tự đi nước này';
   $('bGo').onclick=()=>{if(auto)autoPlay(res.best.move);else doMove(res.best.move);};
@@ -720,7 +751,7 @@ function segInit(id,key,conv){const el=$(id);el.querySelectorAll('button').forEa
 function segSet(id,v){const el=$(id);el.dataset.v=String(v);el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===String(v)));}
 ['sColor','sSide','sTime','sGlyph'].forEach(id=>segInit(id));
 function openModal(){segSet('sColor',S.myColor);segSet('sSide',S.mySide);segSet('sTime',S.time);segSet('sGlyph',S.glyph);$('modal').classList.add('on');}
-function readModal(){S.myColor=+$('sColor').dataset.v;S.mySide=$('sSide').dataset.v;S.time=+$('sTime').dataset.v;S.glyph=$('sGlyph').dataset.v;$('modal').classList.remove('on');}
+function readModal(){S.myColor=+$('sColor').dataset.v;S.mySide=$('sSide').dataset.v;S.time=$('sTime').dataset.v==='auto'?'auto':+$('sTime').dataset.v;S.glyph=$('sGlyph').dataset.v;$('modal').classList.remove('on');}
 $('bSet').onclick=openModal;
 $('modal').addEventListener('click',e=>{if(e.target.id==='modal')$('modal').classList.remove('on');});
 $('mClose').onclick=()=>{readModal();ui.analysis=null;refresh();};
