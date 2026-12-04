@@ -21,18 +21,23 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug :chess:assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk TroLyCoTuong.apk
+          cp chess/build/outputs/apk/debug/chess-debug.apk TroLyCoVua.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TroLyCoTuong-apk
-          path: TroLyCoTuong.apk
+          name: TroLy-apk
+          path: |
+            TroLyCoTuong.apk
+            TroLyCoVua.apk
 
       - name: Publish APK to Releases (direct download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Trợ lý Cờ Tướng (bản mới nhất)
-          files: TroLyCoTuong.apk
+          name: Trợ lý Cờ Tướng & Cờ Vua (bản mới nhất)
+          files: |
+            TroLyCoTuong.apk
+            TroLyCoVua.apk
           make_latest: true

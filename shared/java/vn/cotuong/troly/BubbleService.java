@@ -128,7 +128,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             PendingIntent stopPi = PendingIntent.getService(this, 1, stop, piFlags);
             Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
             b.setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle("Trợ lý Cờ Tướng đang bật")
+                    .setContentTitle(getString(R.string.app_name) + " đang bật")
                     .setContentText("Chạm bong bóng để mở bảng phân tích")
                     .setContentIntent(open)
                     .setOngoing(true)
@@ -206,9 +206,9 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         if (s == null || s.isEmpty()) return null;
         try {
             String[] p = s.split(",");
-            if (p.length != 4) return null;
-            float[] g = new float[4];
-            for (int i = 0; i < 4; i++) g[i] = Float.parseFloat(p[i].trim());
+            if (p.length != 4 && p.length != 6) return null;
+            float[] g = new float[p.length];
+            for (int i = 0; i < p.length; i++) g[i] = Float.parseFloat(p[i].trim());
             return g;
         } catch (Exception e) {
             return null;
@@ -226,7 +226,8 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                 watcher.processAllowed = false;
                 return;
             }
-            float cellY = Math.abs(grid[3] - grid[1]) / 9f;
+            float rows = grid.length >= 6 ? grid[5] : 10f;
+            float cellY = Math.abs(grid[3] - grid[1]) / (rows - 1f);
             float top = Math.min(grid[1], grid[3]) - cellY, bottom = Math.max(grid[1], grid[3]) + cellY;
             float pTop = panelLp.y / H, pBottom = (panelLp.y + panelLp.height) / H;
             watcher.processAllowed = pBottom < top || pTop > bottom;
@@ -313,7 +314,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         public void openAccessibilitySettings() {
             main.post(() -> {
                 collapse();
-                Toast.makeText(BubbleService.this, "Chọn \"Trợ lý Cờ Tướng: tự đi quân\" và bật lên", Toast.LENGTH_LONG).show();
+                Toast.makeText(BubbleService.this, "Chọn \"" + getString(R.string.a11y_label) + "\" và bật lên", Toast.LENGTH_LONG).show();
                 Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
             });
@@ -321,24 +322,48 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
 
         @JavascriptInterface
         public void playMove(float fx, float fy, float tx, float ty, int id) {
-            main.post(() -> doPlay(fx, fy, tx, ty, id));
+            main.post(() -> doPlay(new float[]{fx, fy, tx, ty}, id));
+        }
+
+        /** Taps given as "x,y;x,y;..." in normalised screen coordinates. */
+        @JavascriptInterface
+        public void playTaps(String csv, int id) {
+            try {
+                String[] parts = csv.split(";");
+                float[] pts = new float[parts.length * 2];
+                for (int i = 0; i < parts.length; i++) {
+                    String[] xy = parts[i].split(",");
+                    pts[2 * i] = Float.parseFloat(xy[0]);
+                    pts[2 * i + 1] = Float.parseFloat(xy[1]);
+                }
+                main.post(() -> doPlay(pts, id));
+            } catch (Exception e) {
+                played(id, false);
+            }
         }
     }
 
     // ---------------- Auto play (taps in the chess app) ----------------
-    private void doPlay(float fx, float fy, float tx, float ty, int id) {
+    private void doPlay(float[] pts, int id) {
         MoveAccessibilityService svc = MoveAccessibilityService.instance;
-        if (svc == null) {
+        if (svc == null || pts.length < 4) {
             played(id, false);
             return;
         }
         collapse();
         showGo(false);
         DisplayMetrics m = realMetrics();
-        float W = m.widthPixels, H = m.heightPixels;
-        main.postDelayed(() -> svc.tap(fx * W, fy * H,
-                () -> main.postDelayed(() -> svc.tap(tx * W, ty * H, () -> played(id, true), () -> played(id, false)), 320),
-                () -> played(id, false)), 380);
+        main.postDelayed(() -> tapSeq(svc, pts, 0, m.widthPixels, m.heightPixels, id), 380);
+    }
+
+    private void tapSeq(MoveAccessibilityService svc, float[] pts, int i, float W, float H, int id) {
+        if (i >= pts.length) {
+            played(id, true);
+            return;
+        }
+        svc.tap(pts[i] * W, pts[i + 1] * H,
+                () -> main.postDelayed(() -> tapSeq(svc, pts, i + 2, W, H, id), 320),
+                () -> played(id, false));
     }
 
     private void played(int id, boolean ok) {
@@ -401,7 +426,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         hasSuggestion = t != null && !t.isEmpty() && !"…".equals(t);
         showGo(hasSuggestion);
         if (t == null || t.isEmpty()) {
-            bubble.setText("帥");
+            bubble.setText(getString(R.string.bubble_glyph));
             bubble.setTextSize(24);
             bubble.setTextColor(Color.parseColor("#B8322A"));
             g.setStroke(dp(3), Color.parseColor("#B8322A"));
@@ -494,7 +519,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         header.setPadding(dp(12), 0, dp(4), 0);
 
         TextView title = new TextView(this);
-        title.setText("☰  Trợ lý Cờ Tướng  (kéo để di chuyển)");
+        title.setText("☰  " + getString(R.string.app_name) + "  (kéo để di chuyển)");
         title.setTextColor(Color.parseColor("#EFE8DC"));
         title.setTextSize(13);
         title.setSingleLine(true);

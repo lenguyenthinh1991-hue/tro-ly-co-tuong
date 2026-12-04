@@ -46,7 +46,7 @@ class ScreenWatcher {
     private Bitmap last;
     private Bitmap snapshot;
 
-    volatile float[] grid;          // x1,y1,x2,y2 normalised (centre of top-left and bottom-right corner pieces)
+    volatile float[] grid;          // x1,y1,x2,y2,cols,rows (normalised centres of the top-left and bottom-right points)
     volatile float[] exclude;       // normalised rect to ignore (the bubble), or null
     volatile boolean processAllowed = true;
     private volatile long snapshotAt = 0;
@@ -196,16 +196,17 @@ class ScreenWatcher {
     }
 
     static String computeFeatures(Bitmap bm, int W, int H, float[] g, float[] excl) {
+        int cols = g.length >= 6 ? (int) g[4] : 9, rows = g.length >= 6 ? (int) g[5] : 10;
         float x1 = g[0] * W, y1 = g[1] * H, x2 = g[2] * W, y2 = g[3] * H;
-        float cw = (x2 - x1) / 8f, ch = (y2 - y1) / 9f;
+        float cw = (x2 - x1) / (cols - 1f), ch = (y2 - y1) / (rows - 1f);
         float cs = Math.min(Math.abs(cw), Math.abs(ch));
         int rad = Math.max(2, (int) (cs * 0.32f));
         int step = Math.max(1, rad / 7);
         int bw = Math.min(W, bm.getWidth()), bh = Math.min(H, bm.getHeight());
         StringBuilder sb = new StringBuilder(4096);
         sb.append('[');
-        for (int dr = 0; dr < 10; dr++) {
-            for (int dc = 0; dc < 9; dc++) {
+        for (int dr = 0; dr < rows; dr++) {
+            for (int dc = 0; dc < cols; dc++) {
                 if (dr + dc > 0) sb.append(',');
                 float cx = x1 + cw * dc, cy = y1 + ch * dr;
                 if (excl != null) {
@@ -216,7 +217,7 @@ class ScreenWatcher {
                     }
                 }
                 long sr = 0, sg = 0, sbl = 0;
-                int n = 0, red = 0, dark = 0;
+                int n = 0, red = 0, dark = 0, bright = 0;
                 double sl = 0, sl2 = 0;
                 for (int yy = -rad; yy <= rad; yy += step) {
                     for (int xx = -rad; xx <= rad; xx += step) {
@@ -231,6 +232,7 @@ class ScreenWatcher {
                         sbl += b;
                         if (r > gg + 50 && r > b + 50) red++;
                         if (lum < 90) dark++;
+                        if (lum > 235) bright++;
                         sl += lum;
                         sl2 += (double) lum * lum;
                         n++;
@@ -243,7 +245,7 @@ class ScreenWatcher {
                 double ml = sl / n, sd = Math.sqrt(Math.max(0, sl2 / n - ml * ml));
                 sb.append('[').append(sr / n).append(',').append(sg / n).append(',').append(sbl / n).append(',')
                         .append(Math.round(red * 1000f / n)).append(',').append(Math.round(dark * 1000f / n)).append(',')
-                        .append(Math.round(sd)).append(']');
+                        .append(Math.round(sd)).append(',').append(Math.round(bright * 1000f / n)).append(']');
             }
         }
         sb.append(']');

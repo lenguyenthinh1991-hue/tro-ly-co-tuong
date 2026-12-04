@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trợ lý Cờ Vua</string>
+    <string name="a11y_label">Trợ lý Cờ Vua: tự đi quân</string>
+    <string name="bubble_glyph">♞</string>
+    <string name="a11y_desc">Cho phép Trợ lý Cờ Vua chạm vào màn hình để tự đi nước đề xuất trong app cờ bạn đang chơi. App chỉ chạm khi bạn bấm nút Đi, và không đọc nội dung màn hình qua quyền này.</string>
+</resources>

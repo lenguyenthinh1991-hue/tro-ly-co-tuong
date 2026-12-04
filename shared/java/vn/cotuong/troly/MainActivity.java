@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.parseColor("#F6F1E7"));
 
         TextView title = new TextView(this);
-        title.setText("Trợ lý Cờ Tướng");
+        title.setText(getString(R.string.app_name));
         title.setTextSize(26);
         title.setTextColor(Color.parseColor("#2B2520"));
         title.setGravity(Gravity.CENTER);
@@ -43,8 +43,8 @@ public class MainActivity extends Activity {
                 + "• Chạm bong bóng để mở bảng phân tích.\n"
                 + "• Kéo bong bóng để đổi chỗ.\n"
                 + "• Nút — để thu lại thành bong bóng, nút ⇕ để đổi chiều cao bảng, nút ✕ để tắt.\n\n"
-                + "• Nút ▶ Đi cạnh bong bóng: app tự chạm đi nước đề xuất (cần bật Trợ năng \"Trợ lý Cờ Tướng: tự đi quân\").\n\n"
-                + "Lần đầu, Android sẽ hỏi quyền \"Hiển thị trên ứng dụng khác\". Hãy bật quyền này cho Trợ lý Cờ Tướng rồi quay lại.");
+                + "• Nút ▶ Đi cạnh bong bóng: app tự chạm đi nước đề xuất (cần bật Trợ năng \"" + getString(R.string.a11y_label) + "\").\n\n"
+                + "Lần đầu, Android sẽ hỏi quyền \"Hiển thị trên ứng dụng khác\". Hãy bật quyền này cho " + getString(R.string.app_name) + " rồi quay lại.");
         info.setTextSize(16);
         info.setTextColor(Color.parseColor("#4A4038"));
         info.setLineSpacing(0, 1.2f);
