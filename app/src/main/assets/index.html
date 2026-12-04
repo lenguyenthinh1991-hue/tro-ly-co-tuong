@@ -470,7 +470,7 @@ let S = {myColor:1, mySide:'bottom', time:'auto', glyph:'han', board:START.slice
 let ui = {sel:-1, editing:false, pal:5, editSide:1, analysis:null, analyzing:false, reqId:0};
 try{const s=JSON.parse(localStorage.getItem('xq-assist-v1')||'null');if(s&&Array.isArray(s.board)&&s.board.length===90)S=Object.assign(S,s);}catch(e){}
 function save(){try{localStorage.setItem('xq-assist-v1',JSON.stringify(S));}catch(e){}}
-function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2600);}
+function toast(t){if(window.Android&&Android.toast){try{Android.toast(t);return;}catch(e){}}const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2600);}
 
 // ---------- helpers ----------
 const rc = sq => [Math.floor(sq/9), sq%9];

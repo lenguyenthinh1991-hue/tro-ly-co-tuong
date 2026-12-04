@@ -336,6 +336,12 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             main.post(BubbleService.this::collapse);
         }
 
+        /** Native toast, visible even when the panel is collapsed to the bubble. */
+        @JavascriptInterface
+        public void toast(String msg) {
+            main.post(() -> Toast.makeText(BubbleService.this, msg, Toast.LENGTH_LONG).show());
+        }
+
         @JavascriptInterface
         public boolean isAutoPlay() {
             return autoOn;

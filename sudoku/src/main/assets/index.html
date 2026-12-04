@@ -93,9 +93,10 @@ ol.steps b{display:block;font-size:13px}
       <li>Bấm <b>Bật ghi màn hình</b> và chọn cho phép (toàn bộ màn hình).</li>
       <li>Mở app Sudoku với một đề bất kỳ, rồi bấm <b>Căn chỉnh lưới</b>.</li>
       <li>Chạm <b>góc ngoài trên bên trái</b> rồi <b>góc ngoài dưới bên phải</b> của lưới 9×9.</li>
-      <li>Để app tự điền số: chạm tiếp vào <b>nút số 1</b> rồi <b>nút số 9</b> trên bàn phím số của app Sudoku (hoặc bấm “Bỏ qua”).</li>
+      <li>Để app tự điền số: chạm tiếp vào <b>nút số 1</b> rồi <b>nút số 9</b> trên bàn phím số của app Sudoku (hoặc bấm “Không tự điền”). Bàn phím một hàng, lưới 3×3 hay 2 hàng đều được.</li>
       <li>Kiểm tra lưới trợ lý đọc được, sửa ô sai nếu có (chạm ô rồi chọn số), bấm <b>Xong</b>. Trợ lý sẽ học kiểu chữ số của app.</li>
     </ol>
+    <div class="row" id="layRow" hidden><label>Kiểu bàn phím số của app Sudoku</label><div class="seg" id="sLay"><button data-v="row">Một hàng 1–9</button><button data-v="grid">Lưới 3×3</button><button data-v="two">2 hàng (1–5, 6–9)</button></div></div>
     <div class="row"><label>Tự động đọc màn hình</label><div class="seg" id="sAuto"><button data-v="1">Bật</button><button data-v="0">Tắt</button></div></div>
     <div class="acts">
       <button class="pri" id="cStart">Bật ghi màn hình</button>
@@ -110,7 +111,7 @@ ol.steps b{display:block;font-size:13px}
     <h3>Căn chỉnh lưới</h3>
     <p id="calStep"></p>
     <div id="calWrapOuter"><div id="calWrap"><img id="calImg" alt="Ảnh chụp màn hình"><svg id="calSvg"></svg></div></div>
-    <div class="acts"><button id="calRedo">Làm lại</button><button id="calSkip" hidden>Bỏ qua</button><button class="pri" id="calOk" disabled>Xác nhận</button><button id="calCancel">Hủy</button></div>
+    <div class="acts"><button id="calRedo">Làm lại</button><button id="calSkip" hidden>Không tự điền</button><button class="pri" id="calOk" disabled>Xác nhận</button><button id="calCancel">Hủy</button></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -373,7 +374,7 @@ return {hint:hint,solve:solve,conflicts:conflicts,suspects:suspects,baseCands:ba
 'use strict';
 const $=id=>document.getElementById(id);
 const X=SudokuCore();
-function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2800);}
+function toast(t){if(window.Android&&Android.toast){try{Android.toast(t);return;}catch(e){}}const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2800);}
 const HAS_ANDROID=!!(window.Android&&window.Android.hasCapture);
 const cn=k=>'('+(((k/9)|0)+1)+','+(k%9+1)+')';
 // ---------- state ----------
@@ -617,21 +618,27 @@ function gridFromCorners(a,b){ // outer corners -> centres of first and last cel
 function drawCal(){
   const img=$('calImg'),W=img.naturalWidth||1,H=img.naturalHeight||1,svg=$('calSvg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
   const n=calPts.length;
-  $('calStep').textContent=n===0?'Bước 1/4: chạm vào GÓC NGOÀI TRÊN BÊN TRÁI của lưới 9×9.':n===1?'Bước 2/4: chạm vào GÓC NGOÀI DƯỚI BÊN PHẢI của lưới.':n===2?'Bước 3/4 (để tự điền số): chạm vào nút số 1 trên bàn phím số của app. Không cần thì bấm Bỏ qua.':n===3?'Bước 4/4: chạm vào nút số 9 trên bàn phím số.':'Kiểm tra: chấm xanh nằm giữa mọi ô, chấm cam nằm trên các nút số. Đúng thì bấm Xác nhận.';
+  $('calStep').textContent=n===0?'Bước 1/4: chạm vào GÓC NGOÀI TRÊN BÊN TRÁI của lưới 9×9.':n===1?'Bước 2/4: chạm vào GÓC NGOÀI DƯỚI BÊN PHẢI của lưới.':n===2?'Bước 3/4: chạm vào NÚT SỐ 1 trên bàn phím số của app Sudoku (cần cho nút ▶ Đi và AUTO). Nếu không muốn tự điền, bấm “Không tự điền”.':n===3?'Bước 4/4: chạm vào nút số 9 trên bàn phím số.':'Kiểm tra: chấm xanh nằm giữa mọi ô, chấm cam nằm trên các nút số 1–9. Đúng thì bấm Xác nhận (nếu bàn phím là 2 hàng, chọn lại kiểu bàn phím trong 📷 sau khi xác nhận).';
   let s='';
   if(n>=2){const g=gridFromCorners(calPts[0],calPts[1]);for(let r=0;r<9;r++)for(let c=0;c<9;c++){const x=(g[0]+(g[2]-g[0])*c/8)*W,y=(g[1]+(g[3]-g[1])*r/8)*H;s+=`<circle cx="${x}" cy="${y}" r="${W/110}" fill="#1f9d55" opacity=".85"/>`;}
     s+=`<rect x="${calPts[0][0]*W}" y="${calPts[0][1]*H}" width="${(calPts[1][0]-calPts[0][0])*W}" height="${(calPts[1][1]-calPts[0][1])*H}" fill="none" stroke="#1f9d55" stroke-width="${W/250}"/>`;}
   if(n>=4)for(let d=1;d<=9;d++){const p=keyPt(calPts[2],calPts[3],d);s+=`<circle cx="${p[0]*W}" cy="${p[1]*H}" r="${W/70}" fill="#e67e22" opacity=".85"/>`;}
   for(const p of calPts)s+=`<circle cx="${p[0]*W}" cy="${p[1]*H}" r="${W/45}" fill="none" stroke="#e74c3c" stroke-width="${W/200}"/>`;
-  svg.innerHTML=s;$('calOk').disabled=!(n===2||n===4);$('calSkip').hidden=n!==2;
+  svg.innerHTML=s;$('calOk').disabled=n!==4;$('calSkip').hidden=n!==2;
 }
-function keyPt(k1,k9,d){return [k1[0]+(k9[0]-k1[0])*(d-1)/8,k1[1]+(k9[1]-k1[1])*(d-1)/8];}
+// keypad layouts: 'row' 1..9 in one row, 'grid' 3x3 (1 top-left, 9 bottom-right), 'two' 1-5 / 6-9
+function guessLayout(k1,k9){const dx=Math.abs(k9[0]-k1[0]),dy=Math.abs(k9[1]-k1[1]);return dy<0.35*dx||dy<0.01?'row':'grid';}
+function keyPt(k1,k9,d,layout){
+  layout=layout||guessLayout(k1,k9);
+  if(layout==='grid'){const c=(d-1)%3,r=((d-1)/3)|0;return [k1[0]+(k9[0]-k1[0])*c/2,k1[1]+(k9[1]-k1[1])*r/2];}
+  if(layout==='two'){const r=d<=5?0:1,c=d<=5?d-1:d-6;return [k1[0]+(k9[0]-k1[0])*c/3,k1[1]+(k9[1]-k1[1])*r];}
+  return [k1[0]+(k9[0]-k1[0])*(d-1)/8,k1[1]+(k9[1]-k1[1])*(d-1)/8];}
 $('calImg').addEventListener('load',drawCal);
 $('calImg').addEventListener('click',e=>{if(calPts.length>=4)return;const r=e.target.getBoundingClientRect();calPts.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawCal();});
 $('calRedo').onclick=()=>{calPts=[];drawCal();};
 $('calSkip').onclick=()=>finishCal(false);
 $('calCancel').onclick=()=>$('calModal').classList.remove('on');
-$('calOk').onclick=()=>finishCal(calPts.length===4);
+$('calOk').onclick=()=>finishCal(true);
 function finishCal(withKeys){
   if(calPts.length<2)return;
   const a=calPts[0],b=calPts[1];
@@ -640,7 +647,7 @@ function finishCal(withKeys){
   let feats=null;try{feats=JSON.parse(Android.snapshotFeatures(g));}catch(e){}
   if(!Array.isArray(feats)||feats.length!==81||feats.some(f=>!f)){toast('Không đọc được ảnh lưới. Hãy thử căn chỉnh lại.');return;}
   const R=recognize(feats);
-  CAL={grid:g,keys:withKeys?[calPts[2],calPts[3]]:null};
+  CAL={grid:g,keys:withKeys?[calPts[2],calPts[3]]:null,layout:withKeys?guessLayout(calPts[2],calPts[3]):null};
   try{localStorage.setItem('sdk-cal-v1',JSON.stringify(CAL));}catch(e){}
   Android.setGrid(g);$('calModal').classList.remove('on');
   // let the user check / correct what was read; corrections teach the recogniser this app's font
@@ -663,10 +670,13 @@ function cellPt(k){const g=CAL.grid.split(',').map(Number),r=(k/9)|0,c=k%9;retur
 function playHint(){
   const h=ui.hint;if(!h||h.status!=='ok'){toast('Chưa có gợi ý.');return;}
   const [k,d]=h.place;
-  if(!canScreenPlay()){if(HAS_ANDROID&&!(CAL&&CAL.keys)&&capOn)toast('Muốn tự điền, hãy căn chỉnh lại và chạm vào nút số 1, số 9.');if(setCell(k,d,false))refresh();return;}
+  if(!HAS_ANDROID){if(setCell(k,d,false))refresh();return;}
+  if(!CAL){toast('Chưa căn chỉnh lưới: mở bảng → 📷 → Căn chỉnh lưới.');return;}
+  if(!CAL.keys){toast('Chưa căn chỉnh bàn phím số nên chưa tự điền được. Mở bảng → 📷 → Căn chỉnh lưới, chạm 2 góc lưới rồi chạm nút số 1 và nút số 9.');return;}
+  if(!capOn){toast('Ghi màn hình đang tắt. Mở bảng → 📷 → Bật ghi màn hình.');return;}
   let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
   if(!ok){toast('Hãy bật quyền Trợ năng "'+'Trợ lý Sudoku: tự điền số'+'" để app tự điền.');Android.openAccessibilitySettings();return;}
-  const id=++playId,a=cellPt(k),b=keyPt(CAL.keys[0],CAL.keys[1],d);
+  const id=++playId,a=cellPt(k),b=keyPt(CAL.keys[0],CAL.keys[1],d,CAL.layout);
   pendingPlay[id]={k,d,grid:S.grid.join('')};autoTried[k]=(autoTried[k]||0)+1;
   Android.playTaps(a[0].toFixed(5)+','+a[1].toFixed(5)+';'+b[0].toFixed(5)+','+b[1].toFixed(5),id);
 }
@@ -681,7 +691,7 @@ window.onAutoPlay=on=>{autoOn=!!on;autoTried={};if(autoOn)maybeAutoPlay();};
 function maybeAutoPlay(){
   const h=ui.hint;
   if(!autoOn||!HAS_ANDROID||ui.editing||calFix||!h||h.status!=='ok'||autoPlayedFor===h)return;
-  if(!CAL||!CAL.keys){toast('Auto cần căn chỉnh lưới và bàn phím số trước (nút 📷).');return;}
+  if(!CAL||!CAL.keys||!capOn){autoPlayedFor=h;playHint();try{Android.setAutoPlay(false);}catch(e){}return;} // playHint explains what is missing
   let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
   if(!ok){toast('Auto cần bật quyền Trợ năng để tự điền số.');try{Android.setAutoPlay(false);}catch(e){}Android.openAccessibilitySettings();return;}
   if((autoTried[h.place[0]]||0)>=2){toast('Đã thử điền ô '+cn(h.place[0])+' hai lần nhưng màn hình không đổi. Auto tạm dừng.');try{Android.setAutoPlay(false);}catch(e){}return;}
@@ -692,7 +702,8 @@ if(HAS_ANDROID){
   $('bCap').hidden=false;
   try{capOn=Android.isCapturing();}catch(e){}
   if(CAL){try{Android.setGrid(CAL.grid);}catch(e){}}
-  $('bCap').onclick=()=>{$('capState').textContent=capStateText();segSet('sAuto',det.auto?1:0);$('capModal').classList.add('on');};
+  $('bCap').onclick=()=>{$('capState').textContent=capStateText();segSet('sAuto',det.auto?1:0);$('layRow').hidden=!(CAL&&CAL.keys);if(CAL&&CAL.keys)segSet('sLay',CAL.layout||guessLayout(CAL.keys[0],CAL.keys[1]));$('capModal').classList.add('on');};
+  $('sLay').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{if(!CAL||!CAL.keys)return;CAL.layout=b.dataset.v;segSet('sLay',CAL.layout);try{localStorage.setItem('sdk-cal-v1',JSON.stringify(CAL));}catch(e){}}));
   $('sAuto').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{det.auto=b.dataset.v==='1';segSet('sAuto',b.dataset.v);try{localStorage.setItem('sdk-auto',det.auto?'1':'0');}catch(e){}renderStatus();}));
   $('cStart').onclick=()=>{$('capModal').classList.remove('on');Android.startCapture();};
   $('cStop').onclick=()=>{Android.stopCapture();capOn=false;$('capState').textContent=capStateText();renderStatus();};
