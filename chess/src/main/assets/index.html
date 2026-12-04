@@ -589,18 +589,18 @@ function doMove(mv){
 let worker=null,workerOk=true,busy=false,watchdog=0;
 const WORKER_SRC=EngineCore.toString();
 function analyzeCore(Eng,d){
-  const res={id:d.id},auto=d.time==='auto';
+  const res={id:d.id,plan:d.plan},auto=d.time==='auto';
   let side=auto?300:Math.max(200,d.time*0.15),opts;
   if(auto){
     const opening=d.ply<10;
     opts=opening?{soft:900,hard:2500}:{soft:3000,hard:12000};
-    opts.recapSq=d.recapSq;res.plan=opening?'opening':'auto';
+    opts.recapSq=d.recapSq;if(!res.plan)res.plan=opening?'opening':'auto';
     if(opening)side=200;
   }else opts={soft:d.time*0.7,hard:d.time*0.7};
   Eng.setPosition(d.board,d.side,[]);
   if(!Eng.inCheck(d.side)){Eng.setPosition(d.board,-d.side,[]);const st=Eng.evaluate();const t=Eng.think(side);res.threat={move:t.move,score:t.score,pv:t.pv,stat:st};}
-  Eng.setPosition(d.board,d.side,d.hist);
-  res.best=Eng.think(opts.hard,0,opts);
+  if(d.best)res.best=d.best;
+  else{Eng.setPosition(d.board,d.side,d.hist);res.best=Eng.think(opts.hard,0,opts);}
   if(res.best.move){Eng.setPosition(d.board,d.side,[]);Eng.make(res.best.move);
     if(!Eng.inCheck(-d.side)&&Eng.legalMoves().length){const b2=Eng.getBoard();Eng.setPosition(b2,d.side,[]);const st=Eng.evaluate();const t=Eng.think(side);res.follow={move:t.move,score:t.score,pv:t.pv,stat:st};}}
   return res;
@@ -615,11 +615,66 @@ function makeWorker(){
   }catch(e){workerOk=false;return null;}
 }
 let fallbackEngine=null;
+// ---------- Pikafish (native engine inside the Android app) ----------
+let pfOk=true,pfReq=null,pfWatch=0;
+function hasPikafish(){try{return pfOk&&!!(window.Android&&Android.hasPikafish&&Android.hasPikafish());}catch(e){return false;}}
+const PF_CH=' kabnrcp';
+function toFen(b,s){
+  let rows=[];
+  for(let r=0;r<10;r++){let row='',e=0;
+    for(let c=0;c<9;c++){const p=b[r*9+c];if(!p){e++;continue;}if(e){row+=e;e=0;}const ch=PF_CH[Math.abs(p)];row+=p>0?ch.toUpperCase():ch;}
+    if(e)row+=e;rows.push(row);}
+  return rows.join('/')+' '+(s>0?'w':'b')+' - - 0 1';
+}
+function pfSq(sq){return 'abcdefghi'[sq%9]+(9-((sq/9)|0));}
+function pfUci(mv){return pfSq(mv>>7)+pfSq(mv&127);}
+function pfParse(str){if(!/^[a-i][0-9][a-i][0-9]$/.test(str||''))return 0;const q=(f,r)=>(9-(+r))*9+(f.charCodeAt(0)-97);return (q(str[0],str[1])<<7)|q(str[2],str[3]);}
+function pfPosition(){
+  const H=S.hist.slice(-120);
+  if(!H.length)return 'position fen '+toFen(S.board,S.side);
+  return 'position fen '+toFen(H[0].board,H[0].side)+' moves '+H.map(h=>pfUci(h.move)).join(' ');
+}
+function pfGo(d){
+  if(legalFrom(S.board,S.side).length===1)return {go:'go movetime 150',plan:'auto'};
+  if(d.time!=='auto')return {go:'go movetime '+d.time,plan:'fixed'};
+  if(d.ply<10)return {go:'go movetime 1000',plan:'opening'};
+  return {go:'go wtime 30000 btime 30000 winc 1000 binc 1000',plan:'auto'};
+}
+window.onPikafish=r=>{
+  const q=pfReq;if(!q||r.id!==q.d.id)return;
+  clearTimeout(pfWatch);pfReq=null;
+  if(r.id!==ui.reqId)return;
+  const d=q.d,mv=pfParse(r.move);
+  if(r.error||!mv||!legalFrom(d.board,d.side).includes(mv)){
+    if(r.error==='crashed'||r.error==='unavailable'||r.error==='error')pfOk=false;
+    runJs(d);return;}
+  let score=r.mate!==undefined?(r.mate>0?MATE-(2*r.mate-1):-(MATE+2*r.mate)):(r.cp||0);
+  // convert PV, keeping only the legal prefix
+  const pv=[];let b=d.board.slice(),s=d.side;
+  for(const u of (r.pv&&r.pv.length?r.pv:[r.move])){const m=pfParse(u);if(!m||!legalFrom(b,s).includes(m))break;pv.push(m);b=after(b,s,m);s=-s;}
+  if(pv[0]!==mv){pv.length=0;pv.push(mv);}
+  const nLegal=legalFrom(d.board,d.side).length,ms=r.ms||0;
+  const reason=nLegal===1?'forced':Math.abs(score)>MB?'mate':q.plan!=='auto'?'normal':ms<2500?'easy':ms>6000?'hard':'normal';
+  d.best={move:mv,score,pv,time:ms,depth:r.depth||0,nodes:r.nodes||0,reason,engine:'Pikafish'};
+  d.plan=q.plan;
+  runJs(d);
+};
+function runPikafish(d){
+  const g=pfGo(d);pfReq={d,plan:g.plan};
+  clearTimeout(pfWatch);
+  pfWatch=setTimeout(()=>{if(pfReq&&pfReq.d.id===d.id){pfReq=null;try{Android.pikafishStop();}catch(e){}runJs(d);}},maxTime()*2.5+15000);
+  try{Android.pikafishGo(d.id,pfPosition(),g.go);}catch(e){pfOk=false;pfReq=null;runJs(d);}
+}
 function requestAnalysis(){
   const id=++ui.reqId;ui.analyzing=true;ui.analysis=null;
   const lastH=S.hist[S.hist.length-1],recapSq=(lastH&&lastH.board[lastH.move&127])?(lastH.move&127):-1;
   const pieces=S.board.slice(0,64).filter(x=>x).length;
   const d={id,board:S.board.slice(),side:S.side,hist:histKeys(),time:S.time,ply:(pieces>=30&&S.hist.length<12)?S.hist.length:99,recapSq};
+  if(hasPikafish()){if(busy&&worker){worker.terminate();worker=null;busy=false;}renderPanels();runPikafish(d);return;}
+  runJs(d);
+}
+function runJs(d){
+  const id=d.id;if(id!==ui.reqId)return;
   if(workerOk){
     if(busy&&worker){worker.terminate();worker=null;}
     if(!worker)worker=makeWorker();
@@ -628,7 +683,7 @@ function requestAnalysis(){
   renderPanels();
   setTimeout(()=>{if(id!==ui.reqId)return;fallbackEngine=fallbackEngine||EngineCore();onResult(analyzeCore(fallbackEngine,d));},60);
 }
-function cancelAnalysis(){ui.reqId++;ui.analyzing=false;if(busy&&worker){worker.terminate();worker=null;busy=false;}}
+function cancelAnalysis(){ui.reqId++;ui.analyzing=false;if(pfReq){pfReq=null;clearTimeout(pfWatch);try{Android.pikafishStop();}catch(e){}}if(busy&&worker){worker.terminate();worker=null;busy=false;}}
 function onResult(res){if(res.id!==ui.reqId)return;ui.analyzing=false;ui.analysis=res;renderBoard();renderPanels();updateBubble();if(typeof maybeAutoPlay==='function')maybeAutoPlay();}
 
 // ---------- explanations ----------
@@ -765,7 +820,7 @@ function renderPanels(){
     <div class="evalbar"><i style="width:${pct}%"></i></div><div class="muted">${evalText(sc)}</div>
     <h2 style="margin-top:10px">Vì sao</h2><ul>${em.pts.map(x=>'<li>'+x+'</li>').join('')}</ul>
     <h2 style="margin-top:10px">Diễn biến dự kiến</h2><div class="line">${seqChips(S.board,S.side,res.best.pv)}</div>
-    <p class="muted" style="margin-top:8px">${thinkNote(res)} · độ sâu ${res.best.depth} · ${(res.best.nodes/1000).toFixed(0)}k thế cờ</p>`;
+    <p class="muted" style="margin-top:8px">${res.best.engine?'<b>'+res.best.engine+'</b> · ':''}${thinkNote(res)} · độ sâu ${res.best.depth} · ${(res.best.nodes/1000).toFixed(0)}k thế cờ</p>`;
   const auto=typeof canScreenPlay==='function'&&canScreenPlay();
   if(auto)$('bGo').textContent='Tự đi nước này';
   $('bGo').onclick=()=>{if(auto)autoPlay(res.best.move);else doMove(res.best.move);};

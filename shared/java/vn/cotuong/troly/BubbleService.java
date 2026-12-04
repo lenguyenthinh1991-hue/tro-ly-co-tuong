@@ -59,6 +59,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
     private final float[] heights = {0.5f, 0.7f, 0.9f};
     private int heightIdx = 1;
     private ScreenWatcher watcher;
+    private PikafishEngine pikafish;
     private float[] grid;
     private Notification notification;
 
@@ -73,6 +74,9 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         density = getResources().getDisplayMetrics().density;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         watcher = new ScreenWatcher(this);
+        pikafish = new PikafishEngine(this, json -> main.post(() -> {
+            if (web != null) web.evaluateJavascript("window.onPikafish&&window.onPikafish(" + json + ")", null);
+        }));
         grid = parseGrid(prefs().getString("grid", ""));
         autoOn = prefs().getBoolean("auto_play", false);
         watcher.grid = grid;
@@ -252,6 +256,21 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
 
     // ---------------- JS bridge ----------------
     public class Bridge {
+        @JavascriptInterface
+        public boolean hasPikafish() {
+            return pikafish != null && pikafish.available();
+        }
+
+        @JavascriptInterface
+        public void pikafishGo(int id, String position, String go) {
+            if (pikafish != null) pikafish.analyze(id, position, go);
+        }
+
+        @JavascriptInterface
+        public void pikafishStop() {
+            if (pikafish != null) pikafish.cancel();
+        }
+
         @JavascriptInterface
         public boolean hasCapture() {
             return true;
@@ -726,6 +745,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
     @Override
     public void onDestroy() {
         if (watcher != null) watcher.stop();
+        if (pikafish != null) pikafish.destroy();
         safeRemove(bubble);
         safeRemove(goBtn);
         safeRemove(autoBtn);

@@ -26,3 +26,10 @@ Mở thư mục này bằng Android Studio, chờ đồng bộ Gradle xong, rồ
    - Tắt bong bóng: bấm **✕** hoặc nút **Tắt** trên thông báo.
 
 Mẹo cho Samsung: nếu bong bóng tự mất sau một lúc, vào Cài đặt → Ứng dụng → Trợ lý Cờ Tướng → Pin → chọn **Không hạn chế**.
+
+## Engine Pikafish
+
+Từ bản 1.2, app Trợ lý Cờ Tướng dùng [Pikafish](https://github.com/official-pikafish/Pikafish) (engine cờ tướng mã nguồn mở, dùng mạng NNUE) để tính nước tốt nhất. Engine JavaScript có sẵn trong trang vẫn được dùng để dò ý đồ và đe dọa cho phần giải thích, và làm dự phòng khi Pikafish không chạy được (máy không phải arm64, thế cờ không hợp lệ, engine bị lỗi).
+
+- Workflow build Pikafish cho Android arm64 từ mã nguồn (commit ghi trong `PF_COMMIT` của `.github/workflows/build-apk.yml`), tải mạng `pikafish.nnue`, rồi đóng vào APK dưới dạng `lib/arm64-v8a/libpikafish.so` và `libpikafish_nnue.so`.
+- Pikafish phát hành theo giấy phép GNU GPL v3. Mã nguồn của engine có tại https://github.com/official-pikafish/Pikafish.

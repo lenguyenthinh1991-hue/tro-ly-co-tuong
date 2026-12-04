@@ -7,6 +7,9 @@ on:
 permissions:
   contents: write
 
+env:
+  PF_COMMIT: 9a3bab4f8a8a26b9ed6975ac9b8a563156059e1c
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,6 +20,37 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Cache Pikafish build
+        id: pfcache
+        uses: actions/cache@v4
+        with:
+          path: pikafish-out
+          key: pikafish-android-${{ env.PF_COMMIT }}-v1
+
+      - name: Build Pikafish for Android (arm64)
+        if: steps.pfcache.outputs.cache-hit != 'true'
+        env:
+          LDFLAGS: "-static -Wno-unused-command-line-argument"
+        run: |
+          NDKV="28.2.13676358"
+          SDK=/usr/local/lib/android/sdk
+          echo "y" | $SDK/cmdline-tools/latest/bin/sdkmanager "ndk;$NDKV" > /dev/null
+          export PATH=$SDK/ndk/$NDKV/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH
+          git clone https://github.com/official-pikafish/Pikafish.git pf
+          cd pf && git checkout "$PF_COMMIT" && cd src
+          make -j4 build ARCH=arm64-universal COMP=ndk EXE=pikafish-android
+          make strip ARCH=arm64-universal COMP=ndk EXE=pikafish-android
+          mkdir -p ../../pikafish-out
+          cp pikafish-android ../../pikafish-out/libpikafish.so
+          cp pikafish.nnue ../../pikafish-out/libpikafish_nnue.so
+          ls -la ../../pikafish-out
+
+      - name: Bundle Pikafish into the Xiangqi app
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp pikafish-out/libpikafish.so pikafish-out/libpikafish_nnue.so app/src/main/jniLibs/arm64-v8a/
+          file app/src/main/jniLibs/arm64-v8a/libpikafish.so || true
 
       - name: Build debug APK
         run: |
