@@ -545,6 +545,7 @@ function onSquare(sq){
   ui.sel=(p*S.side>0&&sq!==ui.sel)?sq:-1;renderBoard();
 }
 function doMove(mv){
+  if(typeof det!=='undefined'&&!det.applying)det.ref=null;
   S.hist.push({board:S.board.slice(),side:S.side,move:mv});
   S.board=after(S.board,S.side,mv);S.side=-S.side;ui.sel=-1;
   if(S.side!==S.myColor)ui.myLast={board:S.hist[S.hist.length-1].board,move:mv,analysis:ui.analysis};
@@ -698,7 +699,9 @@ function renderPanels(){
     <h2 style="margin-top:10px">Vì sao</h2><ul>${em.pts.map(x=>'<li>'+x+'</li>').join('')}</ul>
     <h2 style="margin-top:10px">Diễn biến dự kiến</h2><div class="line">${seqChips(S.board,S.side,res.best.pv)}</div>
     <p class="muted" style="margin-top:8px">Độ sâu ${res.best.depth} nước · ${(res.best.nodes/1000).toFixed(0)}k thế cờ đã xét</p>`;
-  $('bGo').onclick=()=>doMove(res.best.move);
+  const auto=typeof canScreenPlay==='function'&&canScreenPlay();
+  if(auto)$('bGo').textContent='Tự đi nước này';
+  $('bGo').onclick=()=>{if(auto)autoPlay(res.best.move);else doMove(res.best.move);};
 }
 function renderMoves(){
   let b=null,out='';S.hist.forEach((h,i)=>{const n=notation(h.board,h.move);out+=`<span class="chip">${dot(h.side)}${i+1}. ${n.s}</span>`;});
@@ -712,7 +715,7 @@ function refresh(){
 }
 
 // ---------- controls ----------
-$('bUndo').onclick=()=>{if(ui.editing||!S.hist.length)return;const h=S.hist.pop();S.board=h.board;S.side=h.side;ui.sel=-1;ui.analysis=null;ui.myLast=null;refresh();};
+$('bUndo').onclick=()=>{if(ui.editing||!S.hist.length)return;det.ref=null;const h=S.hist.pop();S.board=h.board;S.side=h.side;ui.sel=-1;ui.analysis=null;ui.myLast=null;refresh();};
 function segInit(id,key,conv){const el=$(id);el.querySelectorAll('button').forEach(b=>{b.onclick=()=>{el.dataset.v=b.dataset.v;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));};});}
 function segSet(id,v){const el=$(id);el.dataset.v=String(v);el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===String(v)));}
 ['sColor','sSide','sTime','sGlyph'].forEach(id=>segInit(id));
@@ -721,7 +724,7 @@ function readModal(){S.myColor=+$('sColor').dataset.v;S.mySide=$('sSide').datase
 $('bSet').onclick=openModal;
 $('modal').addEventListener('click',e=>{if(e.target.id==='modal')$('modal').classList.remove('on');});
 $('mClose').onclick=()=>{readModal();ui.analysis=null;refresh();};
-$('mNew').onclick=()=>{readModal();S.board=START.slice();S.side=1;S.hist=[];ui.sel=-1;ui.analysis=null;ui.myLast=null;refresh();};
+$('mNew').onclick=()=>{readModal();det.ref=null;S.board=START.slice();S.side=1;S.hist=[];ui.sel=-1;ui.analysis=null;ui.myLast=null;refresh();};
 $('mEdit').onclick=()=>{readModal();startEdit();};
 // setup mode
 const PAL=[5,4,3,2,1,6,7,-5,-4,-3,-2,-1,-6,-7,0];
@@ -778,27 +781,96 @@ function observe(feats){
   return obs;
 }
 function mism(obs,board){let m=0;for(let i=0;i<90;i++)if(obs[i]!==null&&obs[i]!==Math.sign(board[i]))m++;return m;}
-window.onScreenFeatures=feats=>{
-  if(!CAL||!det.auto||ui.editing||!Array.isArray(feats))return;
-  const obs=observe(feats),m0=mism(obs,S.board);det.lastMis=m0;
-  if(m0<=1){det.key='';det.count=0;det.resetCount=0;return;}
-  // a fresh game on screen?
-  if(S.hist.length&&m0>=4&&mism(obs,START)<=1){if(++det.resetCount>=2){S.board=START.slice();S.side=1;S.hist=[];ui.analysis=null;ui.myLast=null;det.resetCount=0;det.lastMis=0;toast('Phát hiện ván mới trên màn hình');refresh();}return;}
-  if(gameOver())return;
-  let found=null;
+function zOf(f){const x=featVec(f);return x.map((v,j)=>(v-CAL.mu[j])/CAL.sd[j]);}
+function zdist(a,b){let s=0;for(let j=0;j<a.length;j++)s+=(a[j]-b[j])**2;return Math.sqrt(s);}
+function changeThreshold(){
+  if(CAL.T)return CAL.T;
+  const cen={};for(let i=0;i<90;i++){const k=CAL.y[i];(cen[k]=cen[k]||{n:0,v:CAL.Z[i].map(()=>0)}).n++;CAL.Z[i].forEach((v,j)=>cen[k].v[j]+=v);}
+  const cs=Object.values(cen).map(c=>c.v.map(v=>v/c.n));let D=1e9;
+  for(let a=0;a<cs.length;a++)for(let b=a+1;b<cs.length;b++)D=Math.min(D,zdist(cs[a],cs[b]));
+  CAL.T=Math.max(0.6,0.45*D);return CAL.T;
+}
+// cost of explaining what is on screen with a final board; empty squares that look occupied (move markers) cost little
+function seqCost(obs,final,used){let c=0;for(const q of used){const e=Math.sign(final[q]);if(obs[q]!==null&&obs[q]!==e)c+=e===0?0.5:2;}return c;}
+function legacyDetect(obs,m0){
+  if(m0<2)return null;
   const l1=legalFrom(S.board,S.side);let bestM=99,bestMv=0,second=99;
   for(const mv of l1){const m=mism(obs,after(S.board,S.side,mv));if(m<bestM){second=bestM;bestM=m;bestMv=mv;}else if(m<second)second=m;}
-  if(bestM<=1&&m0-bestM>=2&&second>bestM)found=[bestMv];
-  else if(m0>=3){
-    let bm=99,bp=null,sec=99;
+  if(bestM<=1&&m0-bestM>=2&&second>bestM)return [bestMv];
+  if(m0>=3){let bm=99,bp=null,sec=99;
     for(const a of l1){const b1=after(S.board,S.side,a);if(mism(obs,b1)>m0)continue;
       for(const b of legalFrom(b1,-S.side)){const m=mism(obs,after(b1,-S.side,b));if(m<bm){sec=bm;bm=m;bp=[a,b];}else if(m<sec)sec=m;}}
-    if(bp&&bm<=1&&sec>bm)found=bp;
+    if(bp&&bm<=1&&sec>bm)return bp;}
+  return null;
+}
+function changeDetect(obs,ch,nch,dz,T){
+  const fp=q=>ch[q]?0:0.75*(1-Math.min(1,(dz[q]||0)/T));
+  const last=S.hist.length?S.hist[S.hist.length-1].move:0,old=new Set(last?[last>>7,last&127]:[]);
+  const unexpl=used=>{let u=0;for(let i=0;i<90;i++)if(ch[i]&&!used.has(i)&&!old.has(i))u+=0.3;return u;};
+  const s=S.side,cands=[];
+  for(const a of legalFrom(S.board,s)){
+    const f=a>>7,t=a&127;if(!ch[t])continue;
+    const b1=after(S.board,s,a),u1=new Set([f,t]);
+    cands.push([seqCost(obs,b1,u1)+unexpl(u1)+fp(f),[a]]);
+    if(nch>=3)for(const b of legalFrom(b1,-s)){
+      const bf=b>>7,bt=b&127;if(!ch[bt])continue;
+      const b2=after(b1,-s,b),u2=new Set([f,t,bf,bt]);
+      cands.push([seqCost(obs,b2,u2)+unexpl(u2)+fp(f)+fp(bf)+0.1,[a,b]]);
+    }
+  }
+  if(!cands.length)return null;
+  cands.sort((x,y)=>x[0]-y[0]);
+  if(cands[0][0]>=2)return null;
+  if(cands.length>1&&cands[1][0]-cands[0][0]<0.3)return null;
+  return cands[0][1];
+}
+window.onScreenFeatures=feats=>{
+  if(!CAL||!det.auto||ui.editing||!Array.isArray(feats)||feats.length!==90)return;
+  const zs=new Array(90).fill(null),obs=new Array(90).fill(null);
+  for(let d=0;d<90;d++){const f=feats[d];if(!f)continue;const sq=CAL.flip?89-d:d,z=zOf(f);zs[sq]=z;obs[sq]=classify(CAL,z,-1);}
+  const m0=mism(obs,S.board);det.lastMis=m0;
+  if(S.hist.length&&m0>=4&&mism(obs,START)<=1){
+    if(++det.resetCount>=2){S.board=START.slice();S.side=1;S.hist=[];ui.analysis=null;ui.myLast=null;det.resetCount=0;det.lastMis=0;toast('Phát hiện ván mới trên màn hình');refresh();det.ref=zs;}
+    return;}
+  det.resetCount=0;
+  if(gameOver()){det.ref=zs;return;}
+  let found=null;
+  if(!det.ref){
+    if(m0<=1){det.ref=zs;det.key='';det.count=0;renderStatus();return;}
+    found=legacyDetect(obs,m0);
+  }else{
+    const T=changeThreshold(),ch=new Array(90).fill(false),dz=new Array(90).fill(0);let nch=0;
+    for(let q=0;q<90;q++)if(zs[q]&&det.ref[q]){dz[q]=zdist(zs[q],det.ref[q]);if(dz[q]>T){ch[q]=true;nch++;}}
+    if(!nch){if(m0<=1)det.ref=zs;det.key='';det.count=0;renderStatus();return;}
+    found=changeDetect(obs,ch,nch,dz,T);
+    if(!found&&m0>=2)found=legacyDetect(obs,m0);
   }
   if(!found){det.key='';det.count=0;renderStatus();return;}
   const key=found.join(',');
   if(key===det.key)det.count++;else{det.key=key;det.count=1;}
-  if(det.count>=2){det.key='';det.count=0;for(const mv of found)doMove(mv);}
+  if(det.count>=2){det.key='';det.count=0;det.applying=true;try{for(const mv of found)doMove(mv);}finally{det.applying=false;}det.ref=zs;}
+};
+// ---------- auto play on the chess app (Accessibility) ----------
+let playId=0;const pendingPlay={};
+function canScreenPlay(){return HAS_ANDROID&&!!CAL&&capOn;}
+function screenPt(sq){const d=CAL.flip?89-sq:sq,dr=Math.floor(d/9),dc=d%9,g=CAL.grid.split(',').map(Number);return [g[0]+(g[2]-g[0])*dc/8,g[1]+(g[3]-g[1])*dr/9];}
+function autoPlay(mv){
+  if(!HAS_ANDROID){doMove(mv);return;}
+  if(!CAL){toast('Cần căn chỉnh bàn cờ trước (nút 📷).');return;}
+  let ok=false;try{ok=Android.canAutoPlay();}catch(e){}
+  if(!ok){toast('Hãy bật quyền Trợ năng "Trợ lý Cờ Tướng: tự đi quân" để app tự đi quân.');Android.openAccessibilitySettings();return;}
+  const id=++playId,a=screenPt(mv>>7),b=screenPt(mv&127);
+  pendingPlay[id]={mv,len:S.hist.length};
+  Android.playMove(a[0],a[1],b[0],b[1],id);
+}
+window.playSuggested=()=>{
+  if(S.side!==S.myColor||!ui.analysis||!ui.analysis.best||!ui.analysis.best.move){toast('Chưa có nước đề xuất.');return;}
+  autoPlay(ui.analysis.best.move);
+};
+window.onPlayed=(id,ok)=>{
+  const p=pendingPlay[id];delete pendingPlay[id];if(!p)return;
+  if(!ok){toast('Không chạm được vào app cờ. Hãy thử lại hoặc đi bằng tay.');return;}
+  if(S.hist.length===p.len&&legalFrom(S.board,S.side).includes(p.mv)){det.applying=true;try{doMove(p.mv);}finally{det.applying=false;}det.ref=null;}
 };
 // calibration UI
 let calPts=[];

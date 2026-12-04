@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Trợ lý Cờ Tướng</string>
+    <string name="a11y_desc">Cho phép Trợ lý Cờ Tướng chạm vào màn hình để tự đi nước đề xuất trong app cờ bạn đang chơi. App chỉ chạm khi bạn bấm nút Đi, và không đọc nội dung màn hình qua quyền này.</string>
 </resources>

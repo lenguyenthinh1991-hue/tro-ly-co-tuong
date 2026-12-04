@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
                 + "• Chạm bong bóng để mở bảng phân tích.\n"
                 + "• Kéo bong bóng để đổi chỗ.\n"
                 + "• Nút — để thu lại thành bong bóng, nút ⇕ để đổi chiều cao bảng, nút ✕ để tắt.\n\n"
+                + "• Nút ▶ Đi cạnh bong bóng: app tự chạm đi nước đề xuất (cần bật Trợ năng \"Trợ lý Cờ Tướng: tự đi quân\").\n\n"
                 + "Lần đầu, Android sẽ hỏi quyền \"Hiển thị trên ứng dụng khác\". Hãy bật quyền này cho Trợ lý Cờ Tướng rồi quay lại.");
         info.setTextSize(16);
         info.setTextColor(Color.parseColor("#4A4038"));

@@ -50,6 +50,8 @@ class ScreenWatcher {
     volatile float[] exclude;       // normalised rect to ignore (the bubble), or null
     volatile boolean processAllowed = true;
     private volatile long snapshotAt = 0;
+    private long lastSent = 0;
+    private static final long RESEND_MS = 900;
     private volatile boolean running = false;
 
     ScreenWatcher(Listener l) {
@@ -140,7 +142,10 @@ class ScreenWatcher {
                     snapshotAt = 0;
                     snapshot = last.copy(Bitmap.Config.ARGB_8888, false);
                     listener.onSnapshot(encodeJpeg(snapshot));
-                } else if (got && grid != null && processAllowed && snapshotAt == 0) {
+                } else if (last != null && grid != null && processAllowed && snapshotAt == 0
+                        && (got || now - lastSent >= RESEND_MS)) {
+                    // re-send even when the screen is static, so a move that ended an animation is confirmed
+                    lastSent = now;
                     listener.onFeatures(computeFeatures(last, imgW, imgH, grid, exclude));
                 }
             } catch (Exception ignored) {
