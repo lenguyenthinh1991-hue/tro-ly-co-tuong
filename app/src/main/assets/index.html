@@ -599,7 +599,10 @@ let fallbackEngine=null;
 // ---------- Pikafish (native engine inside the Android app) ----------
 let pfOk=true,pfReq=null,pfWatch=0;
 function hasPikafish(){try{return pfOk&&!!(window.Android&&Android.hasPikafish&&Android.hasPikafish());}catch(e){return false;}}
+function pfName(){try{return Android.engineName()||'Pikafish';}catch(e){return 'Pikafish';}}
+// PF-CONV-BEGIN
 const PF_CH=' kabnrcp';
+function pfKingsOk(b){let r=0,k=0;for(let i=0;i<90;i++){if(b[i]===1)r++;else if(b[i]===-1)k++;}return r===1&&k===1;}
 function toFen(b,s){
   let rows=[];
   for(let r=0;r<10;r++){let row='',e=0;
@@ -610,6 +613,7 @@ function toFen(b,s){
 function pfSq(sq){return 'abcdefghi'[sq%9]+(9-((sq/9)|0));}
 function pfUci(mv){return pfSq(mv>>7)+pfSq(mv&127);}
 function pfParse(str){if(!/^[a-i][0-9][a-i][0-9]$/.test(str||''))return 0;const q=(f,r)=>(9-(+r))*9+(f.charCodeAt(0)-97);return (q(str[0],str[1])<<7)|q(str[2],str[3]);}
+// PF-CONV-END
 function pfPosition(){
   const H=S.hist.slice(-120);
   if(!H.length)return 'position fen '+toFen(S.board,S.side);
@@ -627,7 +631,7 @@ window.onPikafish=r=>{
   if(r.id!==ui.reqId)return;
   const d=q.d,mv=pfParse(r.move);
   if(r.error||!mv||!legalFrom(d.board,d.side).includes(mv)){
-    if(r.error==='crashed'||r.error==='unavailable'||r.error==='error')pfOk=false;
+    if(r.error==='unavailable'||r.error==='error')pfOk=false;
     runJs(d);return;}
   let score=r.mate!==undefined?(r.mate>0?MATE-(2*r.mate-1):-(MATE+2*r.mate)):(r.cp||0);
   // convert PV, keeping only the legal prefix
@@ -636,7 +640,7 @@ window.onPikafish=r=>{
   if(pv[0]!==mv){pv.length=0;pv.push(mv);}
   const nLegal=legalFrom(d.board,d.side).length,ms=r.ms||0;
   const reason=nLegal===1?'forced':Math.abs(score)>MB?'mate':q.plan!=='auto'?'normal':ms<2500?'easy':ms>6000?'hard':'normal';
-  d.best={move:mv,score,pv,time:ms,depth:r.depth||0,nodes:r.nodes||0,reason,engine:'Pikafish'};
+  d.best={move:mv,score,pv,time:ms,depth:r.depth||0,nodes:r.nodes||0,reason,engine:pfName()};
   d.plan=q.plan;
   runJs(d);
 };
@@ -651,7 +655,7 @@ function requestAnalysis(){
   const lastH=S.hist[S.hist.length-1],recapSq=(lastH&&lastH.board[lastH.move&127])?(lastH.move&127):-1;
   const pieces=S.board.filter(x=>x).length;
   const d={id,board:S.board.slice(),side:S.side,hist:histKeys(),time:S.time,ply:pieces===32?S.hist.length:99,recapSq};
-  if(hasPikafish()){if(busy&&worker){worker.terminate();worker=null;busy=false;}renderPanels();runPikafish(d);return;}
+  if(hasPikafish()&&pfKingsOk(S.board)&&!inCheck(S.board,-S.side)){if(busy&&worker){worker.terminate();worker=null;busy=false;}renderPanels();runPikafish(d);return;}
   runJs(d);
 }
 function runJs(d){

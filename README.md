@@ -33,3 +33,7 @@ Từ bản 1.2, app Trợ lý Cờ Tướng dùng [Pikafish](https://github.com/
 
 - Workflow build Pikafish cho Android arm64 từ mã nguồn (commit ghi trong `PF_COMMIT` của `.github/workflows/build-apk.yml`), tải mạng `pikafish.nnue`, rồi đóng vào APK dưới dạng `lib/arm64-v8a/libpikafish.so` và `libpikafish_nnue.so`.
 - Pikafish phát hành theo giấy phép GNU GPL v3. Mã nguồn của engine có tại https://github.com/official-pikafish/Pikafish.
+
+## Engine Stockfish (app cờ vua)
+
+Từ bản 1.2, app Trợ lý Cờ Vua dùng [Stockfish](https://github.com/official-stockfish/Stockfish) để tính nước tốt nhất, theo cùng cách như Pikafish ở trên: workflow build Stockfish cho Android arm64 từ commit `SF_COMMIT`, tải mạng NNUE, rồi đóng vào APK dưới dạng `libstockfish.so` và `libstockfish_nnue.so`. Stockfish phát hành theo giấy phép GNU GPL v3.

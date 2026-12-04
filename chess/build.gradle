@@ -10,8 +10,8 @@ android {
         applicationId "vn.cotuong.covua"
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
     }
 
     sourceSets {
@@ -24,6 +24,15 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+        }
+    }
+
+    // Stockfish (built by the CI workflow into src/main/jniLibs/arm64-v8a):
+    // libstockfish.so = engine executable, libstockfish_nnue.so = NNUE network.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ['**/libstockfish.so', '**/libstockfish_nnue.so']
         }
     }
 

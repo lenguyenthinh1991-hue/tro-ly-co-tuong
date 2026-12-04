@@ -262,6 +262,11 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         }
 
         @JavascriptInterface
+        public String engineName() {
+            return pikafish != null ? pikafish.name() : "";
+        }
+
+        @JavascriptInterface
         public void pikafishGo(int id, String position, String go) {
             if (pikafish != null) pikafish.analyze(id, position, go);
         }

@@ -618,17 +618,24 @@ let fallbackEngine=null;
 // ---------- Pikafish (native engine inside the Android app) ----------
 let pfOk=true,pfReq=null,pfWatch=0;
 function hasPikafish(){try{return pfOk&&!!(window.Android&&Android.hasPikafish&&Android.hasPikafish());}catch(e){return false;}}
-const PF_CH=' kabnrcp';
+function pfName(){try{return Android.engineName()||'Pikafish';}catch(e){return 'Pikafish';}}
+// PF-CONV-BEGIN
+const PF_CH=' pnbrqk';
+function pfKingsOk(b){let w=0,k=0;for(let i=0;i<64;i++){if(b[i]===6)w++;else if(b[i]===-6)k++;}return w===1&&k===1;}
+function pfSq(sq){return 'abcdefgh'[sq%8]+(8-((sq/8)|0));}
 function toFen(b,s){
-  let rows=[];
-  for(let r=0;r<10;r++){let row='',e=0;
-    for(let c=0;c<9;c++){const p=b[r*9+c];if(!p){e++;continue;}if(e){row+=e;e=0;}const ch=PF_CH[Math.abs(p)];row+=p>0?ch.toUpperCase():ch;}
+  const rows=[];
+  for(let r=0;r<8;r++){let row='',e=0;
+    for(let c=0;c<8;c++){const p=b[r*8+c];if(!p){e++;continue;}if(e){row+=e;e=0;}const ch=PF_CH[Math.abs(p)];row+=p>0?ch.toUpperCase():ch;}
     if(e)row+=e;rows.push(row);}
-  return rows.join('/')+' '+(s>0?'w':'b')+' - - 0 1';
+  const cr=b[64]|0,cs=(cr&1?'K':'')+(cr&2?'Q':'')+(cr&4?'k':'')+(cr&8?'q':'');
+  return rows.join('/')+' '+(s>0?'w':'b')+' '+(cs||'-')+' '+(b[65]>=0?pfSq(b[65]):'-')+' 0 1';
 }
-function pfSq(sq){return 'abcdefghi'[sq%9]+(9-((sq/9)|0));}
-function pfUci(mv){return pfSq(mv>>7)+pfSq(mv&127);}
-function pfParse(str){if(!/^[a-i][0-9][a-i][0-9]$/.test(str||''))return 0;const q=(f,r)=>(9-(+r))*9+(f.charCodeAt(0)-97);return (q(str[0],str[1])<<7)|q(str[2],str[3]);}
+function pfUci(mv){const pr=(mv>>14)&7;return pfSq((mv>>7)&127)+pfSq(mv&127)+(pr?' pnbrq'[pr]:'');}
+function pfParse(str){const m=/^([a-h])([1-8])([a-h])([1-8])([qrbn]?)$/.exec(str||'');if(!m)return 0;
+  const q=(f,r)=>(8-(+r))*8+(f.charCodeAt(0)-97),pr=m[5]?' pnbrq'.indexOf(m[5]):0;
+  return (pr<<14)|(q(m[1],m[2])<<7)|q(m[3],m[4]);}
+// PF-CONV-END
 function pfPosition(){
   const H=S.hist.slice(-120);
   if(!H.length)return 'position fen '+toFen(S.board,S.side);
@@ -646,7 +653,7 @@ window.onPikafish=r=>{
   if(r.id!==ui.reqId)return;
   const d=q.d,mv=pfParse(r.move);
   if(r.error||!mv||!legalFrom(d.board,d.side).includes(mv)){
-    if(r.error==='crashed'||r.error==='unavailable'||r.error==='error')pfOk=false;
+    if(r.error==='unavailable'||r.error==='error')pfOk=false;
     runJs(d);return;}
   let score=r.mate!==undefined?(r.mate>0?MATE-(2*r.mate-1):-(MATE+2*r.mate)):(r.cp||0);
   // convert PV, keeping only the legal prefix
@@ -655,7 +662,7 @@ window.onPikafish=r=>{
   if(pv[0]!==mv){pv.length=0;pv.push(mv);}
   const nLegal=legalFrom(d.board,d.side).length,ms=r.ms||0;
   const reason=nLegal===1?'forced':Math.abs(score)>MB?'mate':q.plan!=='auto'?'normal':ms<2500?'easy':ms>6000?'hard':'normal';
-  d.best={move:mv,score,pv,time:ms,depth:r.depth||0,nodes:r.nodes||0,reason,engine:'Pikafish'};
+  d.best={move:mv,score,pv,time:ms,depth:r.depth||0,nodes:r.nodes||0,reason,engine:pfName()};
   d.plan=q.plan;
   runJs(d);
 };
@@ -670,7 +677,7 @@ function requestAnalysis(){
   const lastH=S.hist[S.hist.length-1],recapSq=(lastH&&lastH.board[lastH.move&127])?(lastH.move&127):-1;
   const pieces=S.board.slice(0,64).filter(x=>x).length;
   const d={id,board:S.board.slice(),side:S.side,hist:histKeys(),time:S.time,ply:(pieces>=30&&S.hist.length<12)?S.hist.length:99,recapSq};
-  if(hasPikafish()){if(busy&&worker){worker.terminate();worker=null;busy=false;}renderPanels();runPikafish(d);return;}
+  if(hasPikafish()&&pfKingsOk(S.board)&&!inCheck(S.board,-S.side)){if(busy&&worker){worker.terminate();worker=null;busy=false;}renderPanels();runPikafish(d);return;}
   runJs(d);
 }
 function runJs(d){

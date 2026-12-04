@@ -10,8 +10,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Runs the Pikafish UCI engine (bundled as lib/arm64-v8a/libpikafish.so, with its
- * NNUE net as libpikafish_nnue.so) in a child process.
+ * Runs a bundled UCI engine in a child process: Pikafish (xiangqi app, lib/arm64-v8a/libpikafish.so
+ * + libpikafish_nnue.so) or Stockfish (chess app, libstockfish.so + libstockfish_nnue.so).
  * One search at a time; a newer request stops the running one and its result is dropped.
  */
 public class PikafishEngine {
@@ -22,6 +22,7 @@ public class PikafishEngine {
     private static final String TAG = "Pikafish";
     private final Listener listener;
     private final File exe, net;
+    private final String name;
     private Process proc;
     private OutputStream in;
     private volatile boolean ready = false, dead = false, closing = false;
@@ -38,8 +39,10 @@ public class PikafishEngine {
     public PikafishEngine(Context ctx, Listener l) {
         listener = l;
         String dir = ctx.getApplicationInfo().nativeLibraryDir;
-        exe = new File(dir, "libpikafish.so");
-        net = new File(dir, "libpikafish_nnue.so");
+        String base = new File(dir, "libstockfish.so").exists() ? "stockfish" : "pikafish";
+        name = "stockfish".equals(base) ? "Stockfish" : "Pikafish";
+        exe = new File(dir, "lib" + base + ".so");
+        net = new File(dir, "lib" + base + "_nnue.so");
     }
 
     public boolean available() {
@@ -47,7 +50,7 @@ public class PikafishEngine {
     }
 
     public String name() {
-        return "Pikafish";
+        return name;
     }
 
     private synchronized void ensureStarted() throws Exception {
@@ -208,7 +211,7 @@ public class PikafishEngine {
                     break;
                 case "pv":
                     for (int j = i + 1; j < t.length; j++) {
-                        if (!t[j].matches("[a-i][0-9][a-i][0-9]")) break;
+                        if (!t[j].matches("[a-i][0-9][a-i][0-9][qrbn]?")) break;
                         if (pv.length() > 0) pv.append(',');
                         pv.append('"').append(t[j]).append('"');
                     }

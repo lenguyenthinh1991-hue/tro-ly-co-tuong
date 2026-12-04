@@ -9,6 +9,7 @@ permissions:
 
 env:
   PF_COMMIT: 9a3bab4f8a8a26b9ed6975ac9b8a563156059e1c
+  SF_COMMIT: 96b1f64ec4b4bf725e6e5443fe99d14bac003f81
 
 jobs:
   build:
@@ -51,6 +52,39 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp pikafish-out/libpikafish.so pikafish-out/libpikafish_nnue.so app/src/main/jniLibs/arm64-v8a/
           file app/src/main/jniLibs/arm64-v8a/libpikafish.so || true
+
+      - name: Cache Stockfish build
+        id: sfcache
+        uses: actions/cache@v4
+        with:
+          path: stockfish-out
+          key: stockfish-android-${{ env.SF_COMMIT }}-v1
+
+      - name: Build Stockfish for Android (arm64)
+        if: steps.sfcache.outputs.cache-hit != 'true'
+        env:
+          LDFLAGS: "-static -Wno-unused-command-line-argument"
+        run: |
+          NDKV="28.2.13676358"
+          SDK=/usr/local/lib/android/sdk
+          echo "y" | $SDK/cmdline-tools/latest/bin/sdkmanager "ndk;$NDKV" > /dev/null
+          export PATH=$SDK/ndk/$NDKV/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH
+          git clone https://github.com/official-stockfish/Stockfish.git sf
+          cd sf && git checkout "$SF_COMMIT" && cd src
+          make net
+          make -j4 build ARCH=arm64-universal COMP=ndk
+          make strip ARCH=arm64-universal COMP=ndk
+          mkdir -p ../../stockfish-out
+          cp stockfish ../../stockfish-out/libstockfish.so
+          NET=$(grep -o 'nn-[0-9a-f]*\.nnue' evaluate.h | head -1)
+          cp "$NET" ../../stockfish-out/libstockfish_nnue.so
+          ls -la ../../stockfish-out
+
+      - name: Bundle Stockfish into the Chess app
+        run: |
+          mkdir -p chess/src/main/jniLibs/arm64-v8a
+          cp stockfish-out/libstockfish.so stockfish-out/libstockfish_nnue.so chess/src/main/jniLibs/arm64-v8a/
+          file chess/src/main/jniLibs/arm64-v8a/libstockfish.so || true
 
       - name: Build debug APK
         run: |
