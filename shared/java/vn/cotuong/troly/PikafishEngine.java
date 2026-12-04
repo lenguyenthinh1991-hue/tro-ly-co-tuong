@@ -46,7 +46,8 @@ public class PikafishEngine {
     }
 
     public boolean available() {
-        return !dead && exe.exists() && net.exists();
+        // Stockfish embeds its net in the executable; Pikafish needs the separate net file
+        return !dead && exe.exists() && (net.exists() || "Stockfish".equals(name));
     }
 
     public String name() {
@@ -66,7 +67,7 @@ public class PikafishEngine {
         int cores = Runtime.getRuntime().availableProcessors();
         int threads = Math.max(1, Math.min(4, cores - 2));
         send("uci");
-        send("setoption name EvalFile value " + net.getAbsolutePath());
+        if (net.exists()) send("setoption name EvalFile value " + net.getAbsolutePath());
         send("setoption name Threads value " + threads);
         send("setoption name Hash value 128");
         send("isready");

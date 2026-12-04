@@ -28,11 +28,11 @@ android {
     }
 
     // Stockfish (built by the CI workflow into src/main/jniLibs/arm64-v8a):
-    // libstockfish.so = engine executable, libstockfish_nnue.so = NNUE network.
+    // libstockfish.so = engine executable with the NNUE network embedded.
     packaging {
         jniLibs {
             useLegacyPackaging true
-            keepDebugSymbols += ['**/libstockfish.so', '**/libstockfish_nnue.so']
+            keepDebugSymbols += ['**/libstockfish.so']
         }
     }
 

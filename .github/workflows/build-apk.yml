@@ -58,7 +58,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: stockfish-out
-          key: stockfish-android-${{ env.SF_COMMIT }}-v1
+          key: stockfish-android-${{ env.SF_COMMIT }}-v2
 
       - name: Build Stockfish for Android (arm64)
         if: steps.sfcache.outputs.cache-hit != 'true'
@@ -76,14 +76,12 @@ jobs:
           make strip ARCH=arm64-universal COMP=ndk
           mkdir -p ../../stockfish-out
           cp stockfish ../../stockfish-out/libstockfish.so
-          NET=$(grep -o 'nn-[0-9a-f]*\.nnue' evaluate.h | head -1)
-          cp "$NET" ../../stockfish-out/libstockfish_nnue.so
           ls -la ../../stockfish-out
 
       - name: Bundle Stockfish into the Chess app
         run: |
           mkdir -p chess/src/main/jniLibs/arm64-v8a
-          cp stockfish-out/libstockfish.so stockfish-out/libstockfish_nnue.so chess/src/main/jniLibs/arm64-v8a/
+          cp stockfish-out/libstockfish.so chess/src/main/jniLibs/arm64-v8a/
           file chess/src/main/jniLibs/arm64-v8a/libstockfish.so || true
 
       - name: Build debug APK
