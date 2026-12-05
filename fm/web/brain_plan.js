@@ -686,7 +686,7 @@
   function matchPlanCards(m) {
     var s = FM.load();
     var out = [];
-    if (m.minute == null) return out;
+    if (m.minute == null || m.final) return out;
     var hist = m.hist = m.hist || [];
     if (hist.length && m.minute < hist[hist.length - 1].min) hist.length = 0; // new match
     if (m.stats && (!hist.length || hist[hist.length - 1].min !== m.minute)) hist.push({ min: m.minute, st: m.stats, opp: ((s.tactic.opp || {}).shape || {})['Team Mentality'] || null });

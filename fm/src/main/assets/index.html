@@ -463,9 +463,41 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     return a === c || a.indexOf(c) === 0 || c.indexOf(a) === 0 || a.split(' ')[0] === c.split(' ')[0];
   }
   function setClub(name) {
-    if (!name) return;
+    if (!name) return false;
+    name = name.replace(/[^A-Za-zÀ-ÿ'&.\- ]/g, '').trim();
+    if (name.length < 3 || /hub|report|squad|centre|tactic|finance|set pieces/i.test(name)) return false;
     var s = FM.load();
-    if (!s.club) s.club = name;
+    if (!s.club) { s.club = name; return false; }
+    if (sameClub(s.club, name)) return false;
+    // a different club in our own screens → new save / new job: hide the old club's data
+    var old = s.club;
+    s.club = name;
+    Object.keys(s.players).forEach(function (k) { var p = s.players[k]; if (p.ours && !(p.club && sameClub(p.club, name))) { p.ours = false; p.oldClub = old; } });
+    s.team = {}; s.medical = { injuries: {}, risk: {}, updated: 0 }; s.finance = {}; s.prematch = {}; s.match = {}; s.plan = null; s.spTakers = {}; s.tactic = { our: {}, opp: {} };
+    addLog(s, 'Chuyển CLB: ' + old + ' → ' + name);
+    s.clubChanged = { from: old, to: name, at: Date.now() };
+    return true;
+  }
+  function sameClub(a, b) {
+    var x = norm(a).replace(/[^a-z ]/g, '').trim(), y = norm(b).replace(/[^a-z ]/g, '').trim();
+    if (!x || !y) return false;
+    return x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0;
+  }
+  /** Does a scoreboard label ("NTH", "Fulham", "Man Utd") denote this club? */
+  function labelIsClub(label, club) {
+    if (!label || !club) return false;
+    var l = norm(label).replace(/[^a-z]/g, ''), c = norm(club).replace(/[^a-z ]/g, '').trim();
+    if (!l) return false;
+    if (sameClub(label, club)) return true;
+    var cc = c.replace(/ /g, '');
+    if (l.length <= 4) {
+      if (l[0] !== cc[0]) return false;
+      var i = 0; for (var j = 0; j < cc.length && i < l.length; j++) if (cc[j] === l[i]) i++;
+      if (i === l.length) return true;
+      var ini = c.split(' ').map(function (w) { return w[0]; }).join('');
+      return ini.indexOf(l) === 0;
+    }
+    return c.split(' ')[0] === l || cc.indexOf(l) === 0;
   }
   /** Sample colours: rects normalised → [[r,g,b,purple,orange,grey,red,green,white],...] or null */
   function sample(ctx, rects) {
@@ -1031,24 +1063,58 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   }
 
   // ---------------------------------------------------------------- talk to player
+  var TALK_TOPICS = ['Wants To Leave', 'Wants New Contract', 'Wants First Team Football', 'Red Card', 'Relationships', 'Last Match', 'Current Form', 'Training Level'];
   screen({
     id: 'talk', vi: 'Nói chuyện với cầu thủ',
     detect: function (d) { return d.has('talking to') || d.has('tap to talk to') || (d.has('assistant feedback') && d.has('praise')); },
-    run: function (d) {
+    run: function (d, ctx) {
       var head = d.find('Talking to');
-      var name = head ? head.t.replace(/^.*Talking to\s*/i, '').trim() : null;
+      var name = head ? head.t.replace(/^.*Talking to\s*/i, '').replace(/[^A-Za-zÀ-ÿ'\-. ]+$/, '').trim() : null;
       if (!name) { var tt = d.find('tap to talk to'); if (tt) { var mm = tt.t.match(/talk to (.+?) about/i); if (mm) name = mm[1].trim(); } }
-      var topic = head ? head.t.split('/')[0].trim() : '';
+      var topic = head && /\//.test(head.t) ? head.t.split('/')[0].trim() : '';
       var p = name ? FM.player(name, true) : null;
       var personality = d.valueRight('Personality', 0.3), morale = d.valueRight('Morale', 0.3), hier = d.valueRight('Hierarchy', 0.3);
-      var form = d.valueRight('Form', 0.3);
-      if (p) { p.ours = true; if (personality) p.personality = personality; if (morale) p.morale = morale; if (hier) p.hierarchy = hier; if (form) p.form = form; }
+      var form = d.valueRight('Form', 0.3), status = d.valueRight('Squad Status', 0.3);
+      if (p) { p.ours = true; if (personality) p.personality = personality; if (morale) p.morale = morale; if (hier) p.hierarchy = hier; if (form) p.form = form; if (status) p.status = status; }
+      var about = d.find('tap to talk to'); var cm = about && about.t.match(/about (.+)$/i);
+      if (cm && !/him|his|the |recent|efforts|form|training|wanting/i.test(cm[1])) setClub(cm[1]);
       FM.save();
-      var fb = d.lines.filter(function (l) { return /believes|feels|thinks|suggests/i.test(l.t); }).map(function (l) { return l.t; }).join(' ');
+      var fbL = d.lines.filter(function (l) { return /believes|feels|thinks|suggests|unsure|expects|confident|likely|will react|would react/i.test(l.t) && !/^tap to/i.test(l.t); });
+      var fb = fbL.map(function (l) { return l.t; }).join(' ');
       var tough = /ambitious|determined|professional|resolute|model|driven|perfectionist|leader/i.test(personality || '');
       var moraleOk = /good|very good|superb/i.test(morale || '');
-      var items = [], tone = 'info';
-      if (fb) {
+      var important = /key player|important|regular starter|star/i.test(status || '') || /leader|influential/i.test(hier || '');
+      var items = [], tone = 'info', t = norm(topic);
+      var opts = d.lines.filter(function (l) { return l.b[0] < 0.7 && l.b[1] > 0.2 && l.b[1] < 0.6 && l.t.length > 12 && !/^tap to|assistant feedback/i.test(l.t); }).map(function (l) { return l.t.trim(); });
+      function opt(re) { return opts.filter(function (o) { return re.test(o); })[0]; }
+      var who = esc(p ? p.name : name || '');
+      var profile = [status ? 'vai trò ' + esc(status) : null, hier ? esc(hier) + ' trong đội' : null, personality ? 'tính cách ' + esc(personality) : null].filter(Boolean).join(', ');
+      if (/wants to leave/.test(t)) {
+        tone = 'warn';
+        var cover = p && p.areas ? Object.keys(p.areas).filter(function (a) { return a !== 'GK'; }) : [];
+        var stay = opt(/persuade/i), coerce = opt(/coerce/i), anyOffer = opt(/any offer|above his valuation/i), endSeason = opt(/end of the season/i);
+        if (important) {
+          items.push('✅ ' + b(stay || 'Persuade him to stay') + ' — ' + who + ' là trụ cột (' + profile + '). Thuyết phục là cách an toàn nhất để giữ người.');
+          items.push('Nếu thuyết phục thất bại và cậu ấy vẫn đòi đi: chọn ' + b(endSeason || 'He will be sold at the end of the season') + ' để giữ đến hết mùa, kịp tìm người thay.');
+        } else {
+          items.push('✅ ' + b(anyOffer || 'You will accept any offer above his valuation') + ' — không phải trụ cột (' + (profile || '?') + '), bán đúng giá còn có tiền mua người thay và cầu thủ vui vẻ.');
+          items.push('Còn cần cho mùa này → ' + b(endSeason || 'He will be sold at the end of the season') + '.');
+        }
+        items.push('❌ Tránh ' + b(coerce || 'Coerce him into staying') + ': ép ở lại làm tinh thần tụt mạnh' + (/influential|leader/i.test(hier || '') ? ', và vì là người có ảnh hưởng nên cả phòng thay đồ bị kéo theo' : '') + (/ambitious/i.test(personality || '') ? '; người Ambitious thường phản ứng rất xấu' : '') + '.');
+        items.push('Đã hứa bán thì phải giữ lời (chấp nhận đề nghị đủ giá), nếu không cả đội mất niềm tin.');
+        if (/unsure/i.test(fb)) items.push('Trợ lý chưa đoán được phản ứng → chọn phương án nhẹ nhàng (Persuade), đừng thử Coerce.');
+        var posTxt = cover.join('/') || (p && p.pos) || (d.lines.filter(function (l) { return l.cx > 0.7 && /back|keeper|midfielder|winger|forward|striker/i.test(l.t); })[0] || {}).t || '';
+        if (important) items.push('Phòng trường hợp mất người: chuẩn bị sẵn người thay' + (posTxt ? ' ở vị trí ' + esc(posTxt) : '') + ' (tab Chuyển nhượng).');
+        if (p && important) p.wantsLeave = true;
+      } else if (/new contract/.test(t)) {
+        items.push(important ? '✅ Trụ cột → đồng ý đàm phán hợp đồng mới (lựa chọn kiểu "We will offer you a new contract"/"Negotiate"). Để lâu cậu ấy sẽ đòi ra đi.' : 'Không phải trụ cột → có thể từ chối nhẹ nhàng hoặc hứa xem xét cuối mùa; tránh hứa rồi không làm.');
+        items.push('Khi đàm phán: dùng màn Contract Offer và bấm 📷 để app tính lương theo trần lương.');
+      } else if (/first team/.test(t)) {
+        items.push(important ? 'Cầu thủ quan trọng mà ít được đá → hứa cho ra sân nhiều hơn VÀ thực hiện (2–3 trận tới).' : 'Nếu không định cho đá chính: thành thật hoặc cho mượn (Loan) để cậu ấy có trận; hứa suông sẽ làm tinh thần tụt khi hết hạn.');
+      } else if (/red card/.test(t)) {
+        items.push(tough && moraleOk ? 'Tính cách ' + esc(personality) + ', tinh thần tốt → phê bình (Criticise) được để răn đe.' : 'Tinh thần/tính cách không chịu được chê → chỉ nhắc nhẹ hoặc bỏ qua.');
+      }
+      if (!items.length && fb) {
         var pos = /deserves recognition|great example|played very well|excellent|outstanding|impressed|positive/i.test(fb);
         var neg = /substandard|should be doing better|poor|disappointing|lacklustre|not good enough|below/i.test(fb);
         if (pos) { items.push('👍 ' + b('Praise (Khen)') + ' — trợ lý nhận xét tích cực.'); tone = 'good'; }
@@ -1056,15 +1122,27 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
           if (tough && moraleOk) { items.push('👎 ' + b('Criticise (Chê)') + ' được — tính cách ' + esc(personality) + ' chịu được lời chê, tinh thần đang ' + esc(morale) + '.'); tone = 'warn'; }
           else items.push('⏭ ' + b('Bỏ qua') + ' — nhận xét tiêu cực nhưng ' + (tough ? 'tinh thần chưa tốt (' + esc(morale || '?') + ')' : 'tính cách ' + esc(personality || '?') + ' dễ phản ứng xấu') + '.');
         } else items.push('⏭ Nhận xét trung lập → bỏ qua, nói chuyện vô ích có thể giảm hiệu quả.');
-        items.push('<span class="muted">Trợ lý: ' + esc(fb) + '</span>');
         items.push('Không khen trận vừa rồi rồi lại chê phong độ trong cùng một buổi — hai lời trái nhau.');
-      } else {
-        items.push('Chọn chủ đề: Last Match (trận gần nhất), Current Form (phong độ), Training Level (tập luyện). Mục xám = chưa xảy ra.');
-        items.push('Nếu mục ' + b('Wants New Contract') + ' hoặc ' + b('Wants To Leave') + ' sáng lên → xử lý ngay (đội đang có Loyalty thấp).');
-        if (moraleOk && !/leader|influencer/i.test(hier || '')) items.push('Tinh thần đang ' + esc(morale) + ' và không phải thủ lĩnh → chỉ nên khen nếu có lý do, không bắt buộc nói chuyện.');
+      }
+      if (fb) items.push('<span class="muted">Trợ lý: ' + esc(fb) + '</span>');
+      if (!items.length) {
+        // topic list: bright text = available, grey = not applicable
+        var avail = [];
+        TALK_TOPICS.forEach(function (tp) {
+          var w = d.findWords(tp)[0]; if (!w) return;
+          var smp = ctx && ctx.sample ? (function () { try { return ctx.sample([[w.b[0], w.b[1], w.b[2], w.b[3]]]); } catch (e) { return null; } })() : null;
+          var bright = smp && smp[0] ? (smp[0][8] > 60 || Math.max(smp[0][0], smp[0][1], smp[0][2]) > 150 && smp[0][8] > 25) : null;
+          if (bright !== false) avail.push({ tp: tp, sure: bright === true });
+        });
+        var urgent = avail.filter(function (x) { return /leave|contract|first team/i.test(x.tp) && x.sure; });
+        if (urgent.length) { tone = 'warn'; items.push('⚠️ Xử lý trước: ' + urgent.map(function (x) { return b(x.tp); }).join(', ') + ' — để lâu cầu thủ sẽ mất tinh thần hoặc đòi ra đi.'); }
+        var known = avail.filter(function (x) { return x.sure; }).map(function (x) { return x.tp; });
+        if (known.length) items.push('Chủ đề nói được: ' + esc(known.join(', ')) + '.');
+        else items.push('Chọn chủ đề: Last Match, Current Form, Training Level. Mục xám = chưa xảy ra.');
+        items.push('Chọn chủ đề rồi bấm 📷 để app chọn câu trả lời.');
         if (/poor|very poor|bad|abysmal/i.test(morale || '')) { items.push('⚠️ Tinh thần thấp → nên nói chuyện (khen nếu có cơ hội) hoặc cho ra sân.'); tone = 'warn'; }
       }
-      return { title: 'Nói chuyện — ' + (name || ''), cards: [card(topic && topic !== name ? topic : 'Gợi ý', tone, items)] };
+      return { title: 'Nói chuyện — ' + (name || ''), cards: [card(topic || 'Gợi ý', tone, items)] };
     }
   });
 
@@ -1116,6 +1194,104 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       if (/unlucky|another day/i.test(txt)) items.push('Thua do xui → không đổi chiến thuật vì một trận như vậy.');
       items.push('Bấm ' + b('Hold Debrief') + ' rồi 📷 để app chọn tông họp sau trận.');
       return { title: 'Sau trận', cards: [card('Nhận xét', 'info', items)] };
+    }
+  });
+
+  // ---------------------------------------------------------------- post-match hub
+  var NEG_TIPS = [
+    [/cross|wide areas|flank/i, 'Bị khai thác biên → hậu vệ cánh thủ chắc hơn (Full-Back/Defensive Full Back), Width Narrow khi phòng ngự.'],
+    [/set piece|corner|free kick/i, 'Thủng lưới từ bóng chết → xem lại Set Pieces → Defence: ai Man-Mark người đánh đầu của đối thủ.'],
+    [/midfield|overrun|outnumbered/i, 'Thua tuyến giữa → thêm tiền vệ phòng ngự hoặc sơ đồ 3 tiền vệ trung tâm.'],
+    [/chance|finishing|wasteful|clinical|shots/i, 'Dứt điểm kém → Final Third Work Into Box thay vì sút xa; cân nhắc đổi tiền đạo.'],
+    [/tired|fatigue|fitness|legs/i, 'Thể lực kém → luân phiên đội hình, giảm Closing Down, thay người sớm hơn (phút 55–60).'],
+    [/possession|gave the ball|careless|passing/i, 'Mất bóng nhiều → Passing Style ngắn hơn, Tempo chậm lại, Creative Freedom Disciplined.'],
+    [/exposed|counter|behind|high line|pace/i, 'Bị phản công/chọc khe → Defensive Line lùi về Balanced/Deep.'],
+    [/discipline|card|foul/i, 'Phạm lỗi/thẻ nhiều → Tackling Cautious.'],
+    [/aerial|header|air/i, 'Thua không chiến → hạn chế bóng dài, tạt; phòng ngự bóng bổng bằng người cao to.'],
+    [/goalkeep|keeper/i, 'Thủ môn mắc lỗi → xem Coach Report vị trí thủ môn, cân nhắc thay người.']
+  ];
+  screen({
+    id: 'postmatch', vi: 'Sau trận (Post-Match Hub)',
+    detect: function (d) { return d.has('post-match hub') || (d.has('match stats') && d.has('player analysis')); },
+    run: function (d, ctx) {
+      var s = FM.load();
+      var changed = setClub(headerClub(d));
+      var sc = d.lines.filter(function (l) { return /^\d{1,2}\s*[-–]\s*\d{1,2}$/.test(l.t.trim()) && l.cx < 0.55; })[0];
+      var hg = null, ag = null, home = null, away = null;
+      if (sc) {
+        var mm = sc.t.match(/(\d+)\s*[-–]\s*(\d+)/); hg = +mm[1]; ag = +mm[2];
+        var near = d.lines.filter(function (l) { return l.b[1] > sc.b[3] && l.b[1] < sc.b[3] + 0.12 && /[A-Za-z]{3}/.test(l.t) && l.cx < 0.55; });
+        home = (near.filter(function (l) { return l.cx < sc.cx; }).sort(function (a, b) { return a.b[1] - b.b[1]; })[0] || {}).t || null;
+        away = (near.filter(function (l) { return l.cx > sc.cx; }).sort(function (a, b) { return a.b[1] - b.b[1]; })[0] || {}).t || null;
+      }
+      var we = labelIsClub(away, s.club) && !labelIsClub(home, s.club) ? false : labelIsClub(home, s.club) ? true : null;
+      var posH = d.findWords('Positives')[0], negH = d.findWords('Negatives')[0];
+      function listBetween(top, bottom) {
+        return d.lines.filter(function (l) { return l.cx > 0.55 && l.b[1] > top && l.b[1] < bottom && /[a-z]{3}/.test(l.t) && l.t.length > 8 && !/^["“]/.test(l.t); }).map(function (l) { return l.t.replace(/^[^A-Za-z]+/, '').trim(); });
+      }
+      var quoteL = d.lines.filter(function (l) { return l.cx > 0.55 && /^["“]/.test(l.t.trim()); })[0];
+      var pos = posH ? listBetween(posH.b[3], negH ? negH.b[1] : posH.b[3] + 0.3) : [];
+      var neg = negH ? listBetween(negH.b[3], quoteL ? quoteL.b[1] - 0.01 : negH.b[3] + 0.3) : [];
+      neg = neg.filter(function (n) { return !/no major concerns/i.test(n); });
+      // player analysis
+      var pa = d.findWords('Player Analysis')[0];
+      var players = [];
+      if (pa) d.lines.forEach(function (l) {
+        if (l.b[1] <= pa.b[3] || l.cx > 0.55 || !/^[A-ZÀ-Ý][A-ZÀ-Ý'\- ]+,\s?[A-Z]$/.test(l.t.trim())) return;
+        var lab = d.lines.filter(function (o) { return o !== l && o.b[1] >= l.b[3] - 0.005 && o.b[1] - l.b[3] < 0.04 && Math.abs(o.b[0] - l.b[0]) < 0.03; })[0];
+        var n = d.leftOf(l, 0.12, function (w) { return /^\d{1,2}$/.test(w.t.trim()); })[0];
+        players.push({ name: l.t.trim(), what: lab ? lab.t.trim() : '', n: n ? int(n.t) : null });
+      });
+      function pair(label) {
+        var w = d.findWords(label)[0]; if (!w) return null;
+        var L = d.leftOf(w, 0.15, function (x) { return /^\d+(\.\d)?%?$/.test(x.t.trim()); })[0], R = d.rightOf(w, 0.15, function (x) { return /^\d+(\.\d)?%?$/.test(x.t.trim()); })[0];
+        return L && R ? [num(L.t), num(R.t)] : null;
+      }
+      var shots = pair('Shots'), poss = pair('Possession'), rating = pair('Team Rating');
+      // remember result
+      if (hg != null && we != null) {
+        s.results = s.results || [];
+        var date = gameDate(d), opp = we ? away : home;
+        if (!s.results.some(function (r) { return r.date === date && r.opp === opp; })) {
+          s.results.push({ date: date, opp: opp, gf: we ? hg : ag, ga: we ? ag : hg, form: (s.tactic.our || {}).formation || null, style: (s.tactic.our || {}).style || null });
+          if (s.results.length > 40) s.results.shift();
+        }
+      }
+      s.match = Object.assign(s.match || {}, { final: true });
+      FM.save();
+      var cards = [];
+      var head = [];
+      if (hg != null) {
+        if (we == null) head.push('Tỉ số ' + b(hg + '-' + ag) + ' (' + esc(home || '?') + ' – ' + esc(away || '?') + '). <span class="muted">Chưa khớp được tên CLB của bạn' + (s.club ? ' (đang nhớ: ' + esc(s.club) + ')' : '') + '.</span>');
+        else {
+          var gf = we ? hg : ag, ga = we ? ag : hg;
+          head.push((gf > ga ? '✅ Thắng ' : gf < ga ? '❌ Thua ' : '➖ Hoà ') + b(gf + '-' + ga) + ' trước ' + esc(we ? away : home) + ' (' + (we ? 'sân nhà' : 'sân khách') + ').');
+          if (shots) {
+            var so = we ? shots[0] : shots[1], st = we ? shots[1] : shots[0];
+            if (gf <= ga && so >= st + 5) head.push('Sút ' + so + '–' + st + ' mà không thắng → đá tốt nhưng thiếu may/thiếu sắc bén, không cần đổi chiến thuật lớn.');
+            else if (gf >= ga && st >= so + 5) head.push('Thắng/hoà dù bị sút ' + st + '–' + so + ' → kết quả may mắn, xem lại khâu phòng ngự.');
+            else if (gf > ga && so >= st + 5) head.push('Áp đảo (sút ' + so + '–' + st + ') → chiến thuật hiệu quả, giữ nguyên.');
+          }
+        }
+      }
+      if (changed) head.push('🔁 Nhận ra CLB mới: ' + b(s.club) + '. Dữ liệu CLB cũ đã được ẩn; hãy đọc lại đội hình (Tactics → Formation) và Set Pieces → Takers.');
+      if (head.length) cards.push(card('Kết quả', 'info', head));
+      var tips = [];
+      neg.forEach(function (n) { NEG_TIPS.forEach(function (t) { if (t[0].test(n) && tips.indexOf(t[1]) < 0) tips.push(t[1]); }); });
+      if (neg.length) cards.push(card('Điểm yếu trận này', 'warn', neg.map(function (n) { return '👎 ' + esc(n); }).concat(tips.map(function (t) { return '➡️ ' + esc(t); }))));
+      if (pos.length) cards.push(card('Điểm mạnh — giữ lại', 'good', pos.map(function (n) { return '👍 ' + esc(n) + (/winger/i.test(n) ? ' → tiếp tục khai thác biên.' : /tackl|defen/i.test(n) ? ' → hàng thủ ổn, giữ nguyên cặp trung vệ.' : ''); })));
+      var talk = [];
+      players.forEach(function (x) {
+        var nm = FM.titleCase(x.name);
+        if (/mistake/i.test(x.what) && (x.n == null || x.n >= 2)) talk.push('😟 ' + b(nm) + ' mắc ' + (x.n || 'nhiều') + ' lỗi → kiểm tra tinh thần; nếu tinh thần thấp, đừng chê; cân nhắc cho dự bị trận tới.');
+        else if (/goal|assist|key pass|tackle|save/i.test(x.what) && (x.n == null || x.n >= 2)) talk.push('😀 ' + b(nm) + ' — ' + (x.n ? x.n + ' ' : '') + esc(x.what) + ' → khen (Talk → Last Match → Praise).');
+      });
+      if (talk.length) cards.push(card('Cầu thủ đáng chú ý', 'info', talk));
+      // rotation: same approach results trending down
+      var r = (s.results || []).slice(-4);
+      if (r.length >= 4 && r.filter(function (x) { return x.gf <= x.ga; }).length >= 3) cards.push(card('Đổi kiểu đá?', 'warn', ['3/4 trận gần nhất không thắng → đối thủ có thể đã quen lối chơi. Thử ô D hoặc E (tab Chiến thuật) làm kiểu đá chính vài trận.']));
+      cards.push(card('Tiếp theo', 'info', ['Bấm Continue → Hold Debrief rồi 📷 để chọn tông họp đội.']));
+      return { title: 'Sau trận', cards: cards };
     }
   });
 
@@ -1765,10 +1941,12 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
 
   // ---------------------------------------------------------------- in-match (any panel)
   function isMatch(d) {
-    var t = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.2 && /^\d{1,3}:\d{2}$/.test(w.t.trim()); })[0];
+    var t = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.2 && (/^\d{1,3}:\d{2}$/.test(w.t.trim()) || /^(FT|HT|AET)$/.test(w.t.trim())); })[0];
     if (!t) return false;
-    var abbr = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.5 && /^[A-Z]{3}$/.test(w.t.replace(/[^A-Za-z]/g, '')) && w.t.replace(/[^A-Z]/g, '').length === 3; });
-    return abbr.length >= 1 && (abbr.length >= 2 || /\d\/5|balanced|counter|attacking|defensive|control|contain|overload/.test(d.text));
+    if (d.has('post-match hub')) return false;
+    var nm = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.5 && w.cx > t.cx && /[A-Za-z]{3,}/.test(w.t); });
+    var dg = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.5 && /^\d{1,2}$/.test(w.t.trim()); });
+    return nm.length >= 1 && (dg.length >= 2 || /\d\/\d|balanced|counter|attacking|defensive|control|contain|overload/.test(d.text));
   }
   screen({
     id: 'match', vi: 'Trong trận',
@@ -1783,19 +1961,47 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   function matchRun(d, kind) {
     var s = FM.load();
     var m = s.match = s.match || {};
-    var top = d.words.filter(function (w) { return w.cy < 0.07; }).sort(function (a, b) { return a.b[0] - b.b[0]; });
-    var tm = top.filter(function (w) { return /^\d{1,3}:\d{2}$/.test(w.t.trim()); })[0];
-    if (tm) m.minute = int(tm.t.split(':')[0]);
-    var abbrs = top.filter(function (w) { return /^[A-Z]{3}$/.test(w.t.replace(/[^A-Za-z]/g, '').toUpperCase()) && w.t.replace(/[^A-Za-z]/g, '').length === 3 && w.cx < 0.5; });
-    var digits = top.filter(function (w) { return /^\d{1,2}$/.test(w.t.trim()) && w.cx < 0.5 && (!tm || w.cx > tm.b[2]); });
-    if (abbrs.length >= 2) {
-      m.home = abbrs[0].t.replace(/[^A-Za-z]/g, '').toUpperCase(); m.away = abbrs[1].t.replace(/[^A-Za-z]/g, '').toUpperCase();
-      var club = (s.club || '').toUpperCase().replace(/[^A-Z]/g, '');
-      if (club) m.weAreHome = club.indexOf(m.home) === 0 ? true : club.indexOf(m.away) === 0 ? false : m.weAreHome;
+    var top = d.words.filter(function (w) { return w.cy < 0.07 && w.cx < 0.5; }).sort(function (a, b) { return a.b[0] - b.b[0]; });
+    var tm = top.filter(function (w) { return /^\d{1,3}:\d{2}$/.test(w.t.trim()) || /^(FT|HT|AET)$/i.test(w.t.trim()); })[0];
+    if (tm) {
+      var tt = tm.t.trim().toUpperCase();
+      if (tt === 'FT' || tt === 'AET') { if (!m.final) m.final = true; m.minute = tt === 'AET' ? 120 : 90; }
+      else if (tt === 'HT') { m.minute = 45; m.final = false; }
+      else { var mn = int(tt.split(':')[0]); if (m.final && mn < 80) m.final = false; m.minute = mn; }
     }
-    if (digits.length >= 2) { m.hg = int(digits[0].t); m.ag = int(digits[1].t); }
-    var subsLeft = (d.text.match(/(\d)\/5/) || [])[1];
-    if (subsLeft != null) m.subsLeft = +subsLeft;
+    // scoreboard: <home name> <hg> <ag> <away name>; names may be 3-letter codes or full names
+    var names = [], scores = [], cur = [];
+    top.forEach(function (w) {
+      if (w === tm) return;
+      var t = w.t.trim();
+      if (/^\d{1,2}$/.test(t)) { if (cur.length) { names.push(cur.join(' ')); cur = []; } scores.push(int(t)); }
+      else if (/[A-Za-z]{2,}/.test(t) && (!tm || w.cx > tm.cx)) cur.push(t.replace(/[^A-Za-zÀ-ÿ'.\- ]/g, ''));
+    });
+    if (cur.length) names.push(cur.join(' '));
+    if (names.length === 1 && scores.length >= 2) {
+      // one team label unreadable (white text on club colour): place the readable one by its side of the score
+      var nw = top.filter(function (w) { return w !== tm && /[A-Za-z]{2,}/.test(w.t) && (!tm || w.cx > tm.cx); })[0];
+      var sw = top.filter(function (w) { return /^\d{1,2}$/.test(w.t.trim()); });
+      if (nw && sw.length >= 2) {
+        var after = nw.cx > sw[sw.length - 1].cx;
+        m.hg = scores[0]; m.ag = scores[1];
+        if (after) { m.away = names[0]; m.home = m.home && !labelIsClub(m.home, names[0]) ? m.home : '?'; } else { m.home = names[0]; m.away = m.away && !labelIsClub(m.away, names[0]) ? m.away : '?'; }
+        if (labelIsClub(names[0], s.club)) m.weAreHome = !after;
+        else if (s.club) m.weAreHome = after;
+      }
+    }
+    if (names.length >= 2 && scores.length >= 2) {
+      m.home = names[0]; m.away = names[names.length - 1];
+      m.hg = scores[0]; m.ag = scores[1];
+      var hc = labelIsClub(m.home, s.club), ac = labelIsClub(m.away, s.club);
+      var opp = s.prematch && s.prematch.opp;
+      if (hc && !ac) m.weAreHome = true;
+      else if (ac && !hc) m.weAreHome = false;
+      else if (opp && labelIsClub(m.home, opp) && !labelIsClub(m.away, opp)) m.weAreHome = false;
+      else if (opp && labelIsClub(m.away, opp) && !labelIsClub(m.home, opp)) m.weAreHome = true;
+    }
+    var subs = d.text.match(/(\d{1,2})\/(\d{1,2})/);
+    if (subs) m.subs = subs[1] + '/' + subs[2];
     var ment = d.lines.filter(function (l) { return l.b[1] > 0.9 && /contain|defensive|counter|balanced|control|attacking|overload/i.test(l.t); })[0];
     if (ment) m.mentality = (ment.t.match(/contain|defensive|counter|balanced|control|attacking|overload/i) || [])[0];
     // team stats
@@ -1874,7 +2080,15 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     var gf = we ? m.hg : m.ag, ga = we ? m.ag : m.hg;
     var min = m.minute;
     var head = [];
-    if (min != null) head.push('Phút ' + b(min) + (gf != null ? ' · tỉ số ' + b(gf + '-' + ga) + (m.weAreHome == null ? ' <span class="muted">(chưa rõ bạn là đội nào — mở màn đội của bạn trước)</span>' : '') : '') + (m.subsLeft != null ? ' · còn ' + m.subsLeft + ' lượt thay' : '') + (m.mentality ? ' · đang ' + esc(m.mentality) : ''));
+    if (m.final && gf != null) {
+      var res = gf > ga ? 'Thắng' : gf < ga ? 'Thua' : 'Hoà';
+      cards.push(card('Hết trận: ' + res + ' ' + gf + '-' + ga, gf >= ga ? 'good' : 'warn', [
+        (m.weAreHome == null ? '<span class="muted">(Chưa rõ bạn là đội nào — mở một màn của đội bạn, ví dụ Squad hay Club Finances, rồi bấm 📷 để app biết tên CLB.)</span>' : 'Bạn là đội ' + (we ? 'nhà' : 'khách') + ' (' + esc(s.club || (we ? m.home : m.away)) + ').'),
+        'Bấm 📷 ở Post-Match Hub để app phân tích, rồi ở màn Hold Debrief để chọn tông họp đội.'
+      ]));
+      return cards;
+    }
+    if (min != null) head.push('Phút ' + b(min) + (gf != null ? ' · tỉ số ' + b(gf + '-' + ga) + (m.weAreHome == null ? ' <span class="muted">(chưa rõ bạn là đội nào — mở màn đội của bạn trước)</span>' : '') : '') + (m.subs ? ' · thay người ' + m.subs : '') + (m.mentality ? ' · đang ' + esc(m.mentality) : ''));
     // score/time plan
     var plan = [];
     if (min != null && gf != null) {
@@ -1996,6 +2210,11 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       try {
         var r = sc.run(d, ctx || {});
         r.id = sc.id; r.screen = sc.vi;
+        var s0 = FM.load();
+        if (s0.clubChanged && Date.now() - s0.clubChanged.at < 15000 && sc.id !== 'postmatch') {
+          r.cards.unshift(card('🔁 CLB mới: ' + s0.clubChanged.to, 'warn', ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' thay vì ' + esc(s0.clubChanged.from) + '. Dữ liệu CLB cũ đã được ẩn.', 'Đọc lại: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.']));
+          s0.clubChanged = null; FM.save();
+        }
         var s = FM.load(); addLog(s, sc.vi + (r.title ? ': ' + r.title : '')); FM.save();
         return r;
       } catch (e) {
@@ -2705,7 +2924,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   function matchPlanCards(m) {
     var s = FM.load();
     var out = [];
-    if (m.minute == null) return out;
+    if (m.minute == null || m.final) return out;
     var hist = m.hist = m.hist || [];
     if (hist.length && m.minute < hist[hist.length - 1].min) hist.length = 0; // new match
     if (m.stats && (!hist.length || hist[hist.length - 1].min !== m.minute)) hist.push({ min: m.minute, st: m.stats, opp: ((s.tactic.opp || {}).shape || {})['Team Mentality'] || null });
