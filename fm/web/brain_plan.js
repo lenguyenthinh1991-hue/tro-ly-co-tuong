@@ -751,5 +751,13 @@
     };
   });
 
-  Object.assign(FM, { FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
+  var AREA_ROLES = { GK: R.GK, DC: R.DC, DL: R.FB, DR: R.FB, WBL: R.WB, WBR: R.WB, DM: R.DM, MC: R.MC, ML: R.WM, MR: R.WM, AML: R.AMW, AMR: R.AMW, AMC: R.AMC, ST: R.ST, FC: R.ST };
+  /** value of a player at an area (null if he can't play there); used for substitutions and sale decisions */
+  function areaValue(p, area) {
+    area = area === 'FC' ? 'ST' : area;
+    var roles = AREA_ROLES[area]; if (!roles || !p) return null;
+    var v = slotValue(p, S(area, roles));
+    return v ? v.v : null;
+  }
+  Object.assign(FM, { areaValue: areaValue, FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
 })(FM);
