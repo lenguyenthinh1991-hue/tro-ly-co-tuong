@@ -85,7 +85,17 @@ th{color:var(--mut);font-weight:500}
   };
   V.tactic = function () {
     var s = FM.load();
-    return '<h2>Đội hình &amp; chiến thuật ' + esc(s.club || '') + '</h2>' + cards(FM.planCards());
+    var rs = FM.rosterState(), ours = FM.ourPlayers().filter(function (p) { return !p.loanOut; });
+    var top = rs ? cardHtml({ h: '🔄 Đang cập nhật đội', tone: 'warn', items: [
+      'Mở <b>Club Squad</b> (hoặc Tactics → danh sách bên phải), lướt từ đầu đến cuối, mỗi trang bấm 📷 (hoặc để Tự đọc).',
+      'Đã thấy <b>' + rs.seen.length + '</b> cầu thủ.' + (rs.unseen.length ? ' Chưa thấy ' + rs.unseen.length + ': ' + esc(rs.unseen.map(function (p) { return p.name; }).join(', ')) : ' Đã thấy đủ.'),
+      rs.seen.length >= 11 ? '<button onclick="UI.rosterDone()">✅ Xong cập nhật' + (rs.unseen.length ? ' (bỏ ' + rs.unseen.length + ' người không thấy)' : '') + '</button> <button onclick="UI.rosterCancel()">Huỷ</button>'
+        : '<span class="muted">Cần thấy ít nhất 11 người mới cho bấm Xong.</span> <button onclick="UI.rosterCancel()">Huỷ</button>'] })
+      : cardHtml({ h: 'Dữ liệu đội', tone: 'info', items: [
+        ours.length + ' cầu thủ trong đội · ' + ours.filter(function (p) { return Object.keys(p.attrs || {}).length >= 15; }).length + ' người có đủ chỉ số · tính lúc ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + '.',
+        'Đội vừa mua/bán người? <button onclick="UI.rosterStart()">🔄 Cập nhật đội</button> <button onclick="UI.recalc()">🔁 Tính lại</button>',
+        '<span class="muted">Đội hình chuẩn hơn khi nhiều người có đủ chỉ số: mở hồ sơ từng người (thu nhỏ bảng trợ lý để thấy hết chỉ số) và bấm 📷.</span>'] });
+    return '<h2>Đội hình &amp; chiến thuật ' + esc(s.club || '') + '</h2>' + top + cards(FM.planCards());
   };
   V.team = function () {
     var s = FM.load();
@@ -190,6 +200,10 @@ th{color:var(--mut);font-weight:500}
       var p = FM.load().players[k]; if (!p) return;
       last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
     },
+    rosterStart: function () { FM.rosterStart(); render(); call('toast', 'Mở Club Squad, lướt danh sách và bấm 📷 từng trang'); call('collapse'); },
+    rosterCancel: function () { FM.rosterCancel(); render(); },
+    rosterDone: function () { var gone = FM.rosterFinish(); render(); call('toast', gone == null ? 'Cần thấy ít nhất 11 cầu thủ' : 'Đã cập nhật đội' + (gone.length ? ', bỏ ' + gone.length + ' người' : '')); },
+    recalc: function () { render(); call('toast', 'Đã tính lại đội hình'); },
     useSlot: function (i) { if (FM.useSlot(i)) { last = null; render(); call('toast', 'Đã load save ' + FM.load().club); } },
     clearSlot: function (i) {
       var k = 'slot' + i;

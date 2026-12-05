@@ -367,7 +367,7 @@
       var name = headerPlayerName(d);
       var attrs = FM.parseAttributes(d);
       var p = name ? FM.player(name, true) : null;
-      if (p) { Object.assign(p.attrs, attrs); p.ours = true; p.seen = Date.now(); }
+      if (p) { Object.assign(p.attrs, attrs); FM.markOurs(p); p.seen = Date.now(); }
       FM.save();
       var cards = [];
       if (p) cards = cards.concat(trainingAdvice(p));
@@ -420,7 +420,7 @@
       if (posH) d.below(posH, 0.3, 0.05).forEach(function (l) { if (l.cx < 0.5) pos.push(l.t.replace(/^[^A-Za-z]+/, '')); });
       if (negH) d.below(negH, 0.3, 0.2).forEach(function (l) { if (l.cx > 0.5) neg.push(l.t.replace(/^[^A-Za-z]+/, '')); });
       if (p) {
-        p.ours = true;
+        FM.markOurs(p);
         if (role) p.trainRole = role.name;
         p.peaked = peaked || p.peaked;
         p.seen = Date.now();
@@ -475,7 +475,7 @@
         if (posH && l.b[1] > posH.b[3] && l.b[1] < posH.b[3] + 0.25) { if (l.cx < 0.5) pos.push(l.t.replace(/^[^A-Za-z]+/, '')); else neg.push(l.t.replace(/^[^A-Za-z]+/, '')); }
       });
       if (p) {
-        p.ours = true;
+        FM.markOurs(p);
         if (ca != null) p.ca = ca;
         if (pa != null) p.pa = pa;
         if (wage) p.wage = money(wage);
@@ -717,7 +717,7 @@
       var p = name ? FM.player(name, true) : null;
       var personality = d.valueRight('Personality', 0.3), morale = d.valueRight('Morale', 0.3), hier = d.valueRight('Hierarchy', 0.3);
       var form = d.valueRight('Form', 0.3), status = d.valueRight('Squad Status', 0.3);
-      if (p) { p.ours = true; if (personality) p.personality = personality; if (morale) p.morale = morale; if (hier) p.hierarchy = hier; if (form) p.form = form; if (status) p.status = status; }
+      if (p) { FM.markOurs(p); if (personality) p.personality = personality; if (morale) p.morale = morale; if (hier) p.hierarchy = hier; if (form) p.form = form; if (status) p.status = status; }
       var about = d.find('tap to talk to'); var cm = about && about.t.match(/about (.+)$/i);
       if (cm && !/him|his|the |recent|efforts|form|training|wanting/i.test(cm[1])) setClub(cm[1]);
       FM.save();
@@ -1035,7 +1035,7 @@
           var row = d.lines.filter(function (l) { return FM.sameRow(l, r.line, 0.9) && l !== r.line; });
           var inj = row.filter(function (l) { return l.cx > 0.25 && l.cx < 0.5; }).map(function (l) { return l.t.replace(/^[^A-Za-z]+/, ''); })[0];
           var ret = row.filter(function (l) { return /about|week|month|day/i.test(l.t); }).map(function (l) { return l.t; })[0];
-          var p = FM.player(r.name, true); p.ours = true;
+          var p = FM.player(r.name, true); FM.markOurs(p);
           med.injuries[p.key] = { injury: inj, ret: ret };
         });
       } else if (d.has('tiredness')) {
@@ -1044,7 +1044,7 @@
           var a = row.filter(function (l) { return /risk/i.test(l.t); }).map(function (l) { return /low/i.test(l.t) ? 'Low risk' : /high/i.test(l.t) ? 'High risk' : 'At risk'; })[0];
           var t = row.filter(function (l) { return /fit|sharp|aging|ageing|injury|coping|tired|fatigue|jaded|rest/i.test(l.t); }).map(function (l) { return l.t; })[0];
           var mp = row.filter(function (l) { return /^\d+%$/.test(l.t.trim()); }).map(function (l) { return int(l.t); })[0];
-          var p = FM.player(r.name, true); p.ours = true;
+          var p = FM.player(r.name, true); FM.markOurs(p);
           med.risk[p.key] = { a: a, t: t, mp: mp };
         });
       } else {
@@ -1055,7 +1055,7 @@
         var ti = d.findWords('TRAINING INT.')[0] || d.findWords('TRAINING INT')[0];
         if (ti) { var tl = d.below(ti, 0.1)[0]; if (tl) med.trainingInt = tl.t.trim(); }
         nameRows(d).forEach(function (r) {
-          var p = FM.player(r.name, true); p.ours = true;
+          var p = FM.player(r.name, true); FM.markOurs(p);
           if (r.line.cx < 0.6) {
             var ret = d.lines.filter(function (l) { return FM.sameRow(l, r.line) && /about|week|month|day/i.test(l.t); })[0];
             med.injuries[p.key] = Object.assign(med.injuries[p.key] || {}, { ret: ret ? ret.t : '' });
@@ -1139,7 +1139,7 @@
           if (!g) return;
           var key = FM.pkey(l.t), arr = g === 'Team Leaders' ? groups.leaders : g === 'Influencers' ? groups.influencers : groups.others;
           arr.push(key);
-          var p = FM.player(l.t, true); p.ours = true;
+          var p = FM.player(l.t, true); FM.markOurs(p);
           var pers = d.below(l, 0.07, 0.02)[0];
           if (pers && /^[A-Z][a-z]/.test(pers.t)) p.personality = pers.t.trim();
         });
@@ -1267,7 +1267,7 @@
       }
       var loanLine = d.find('loan from');
       var clubLine = d.lines.filter(function (l) { return l.cx > 0.3 && l.cx < 0.6 && l.b[1] > 0.25 && l.b[1] < 0.36 && /^[A-Z][a-z]+/.test(l.t); })[0];
-      if (loanLine) { p.loanOut = true; p.loanClub = clubLine ? clubLine.t.trim() : null; p.ours = true; }
+      if (loanLine) { p.loanOut = true; p.loanClub = clubLine ? clubLine.t.trim() : null; FM.markOurs(p); }
       else if (clubLine && s.club) { p.club = clubLine.t.trim(); p.ours = !!isOurClub(p.club); }
       else if (clubLine && !s.club) { p.club = clubLine.t.trim(); }
       p.seen = Date.now();
@@ -1536,7 +1536,7 @@
         nameRows(d).forEach(function (r) {
           if (r.line.cx < 0.5) return;
           var pl = d.lines.filter(function (l) { return l !== r.line && l.b[1] >= r.line.b[1] && l.b[1] - r.line.b[3] < 0.05 && Math.abs(l.b[0] - r.line.b[0]) < 0.06 && /^(GK|[DMSAFW][A-Z\/ ,]*)$/.test(l.t.trim()); })[0];
-          var p = FM.player(r.name, true); p.ours = true;
+          var p = FM.player(r.name, true); FM.markOurs(p);
           if (pl) { p.pos = pl.t.trim(); p.areas = posAreas(p.pos); }
           got++;
         });
@@ -1747,7 +1747,7 @@
         if (o.good && o.rating != null && o.rating < 8) o.rating = null;
       }
       var p = FM.player(r.name, true);
-      if (p) { p.ours = true; p.club = s0club(); if (!p.pos) p.pos = r.pos; if (!p.areas || !Object.keys(p.areas).length) p.areas = posAreas(r.pos === 'FC' ? 'ST' : r.pos); }
+      if (p) { FM.markOurs(p); p.club = s0club(); if (!p.pos) p.pos = r.pos; if (!p.areas || !Object.keys(p.areas).length) p.areas = posAreas(r.pos === 'FC' ? 'ST' : r.pos); }
       (r.side === 0 ? pitch : bench).push(o);
     });
     FM.save();
@@ -2101,10 +2101,52 @@
   // must win over the buy-side 'transfer' screen, which also has Offer Type / Transfer Fee
   (function () { var a = S.pop(), bn = S.pop(); S.unshift(a); S.unshift(bn); })();
 
+
+  // ---------------------------------------------------------------- squad refresh (players sold / released / new)
+  FM.rosterStart = function () { var s = FM.load(); s.roster = { at: Date.now(), seen: {} }; FM.save(); };
+  FM.rosterCancel = function () { var s = FM.load(); delete s.roster; FM.save(); };
+  FM.rosterState = function () {
+    var s = FM.load(); if (!s.roster || !s.roster.at) return null;
+    var ours = FM.ourPlayers().filter(function (p) { return !p.loanOut; });
+    var seen = ours.filter(function (p) { return s.roster.seen[p.key]; });
+    return { since: s.roster.at, seen: seen, unseen: ours.filter(function (p) { return !s.roster.seen[p.key]; }) };
+  };
+  FM.rosterFinish = function () {
+    var st = FM.rosterState(); if (!st) return [];
+    var s = FM.load();
+    if (st.seen.length < 11) return null;   // too few read to trust
+    st.unseen.forEach(function (p) { p.ours = false; p.club = null; p.leftAt = Date.now(); });
+    delete s.roster;
+    addLog(s, 'Cập nhật đội: ' + st.seen.length + ' người còn trong đội' + (st.unseen.length ? ', bỏ ' + st.unseen.map(function (p) { return p.name; }).join(', ') : ''));
+    FM.save();
+    return st.unseen;
+  };
+  /** "X has completed his move to Y" / "X has joined Y": one of ours left */
+  function departures(d) {
+    var s = FM.load(), raw = d.lines.map(function (l) { return l.t; }).join(' ');
+    var re = /([A-Z][\wÀ-ÿ'\-]+(?: [A-Z][\wÀ-ÿ'\-]+){0,2}) (?:has )?(?:completed (?:his|a) (?:permanent )?(?:move|transfer) to|joined|signed for|moved to) ([A-Z][\wÀ-ÿ'\-]+(?: [A-Z][\wÀ-ÿ'\-&]+){0,3})/g, m, out = [];
+    while ((m = re.exec(raw))) {
+      var p = FM.player(m[1], false) || FM.player(m[1].split(' ').pop(), false);
+      if (p && p.ours && s.club && !sameClub(m[2], s.club) && !labelIsClub(m[2], s.club) && !/loan/i.test(raw.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30))) {
+        p.ours = false; p.club = m[2]; p.leftAt = Date.now(); out.push(p.name + ' → ' + m[2]);
+      }
+    }
+    if (out.length) { addLog(s, 'Rời đội: ' + out.join(', ')); FM.save(); }
+    return out;
+  }
+
   // ================================================================ dispatcher
   function analyze(ocr, ctx) {
     var d = new FM.Doc(ocr);
     if (!d.lines.length) return { id: 'none', title: 'Không đọc được chữ', cards: [card('Không thấy chữ trên màn hình', 'warn', ['Thử lại khi màn hình game đã hiện đầy đủ.'])] };
+    var left = [];
+    try { left = departures(d); } catch (e) { left = []; }
+    var extra = function (r) {
+      if (left.length) r.cards.unshift(card('👋 Rời đội', 'warn', [esc(left.join(', ')) + ' → đã bỏ khỏi đội bạn; tab Chiến thuật tự xếp lại đội hình.']));
+      var rs = FM.rosterState();
+      if (rs) r.cards.unshift(card('🔄 Đang cập nhật đội', 'info', ['Đã thấy ' + rs.seen.length + ' cầu thủ' + (rs.unseen.length ? ', chưa thấy ' + rs.unseen.length + ': ' + esc(rs.unseen.slice(0, 8).map(function (p) { return p.name; }).join(', ')) + (rs.unseen.length > 8 ? '…' : '') : '') + '.', 'Lướt tiếp danh sách và bấm 📷; xong thì vào tab Chiến thuật bấm "Xong cập nhật".']));
+      return r;
+    };
     for (var i = 0; i < S.length; i++) {
       var sc = S[i];
       var ok = false;
@@ -2117,17 +2159,18 @@
         if (s0.clubChanged && Date.now() - s0.clubChanged.at < 15000 ) {
           r.cards.unshift(card('🔁 Đã chuyển sang ' + s0.clubChanged.to, 'warn', s0.clubChanged.restored ?
             ['Bạn quay lại save ' + esc(s0.clubChanged.to) + ' → app khôi phục dữ liệu đã lưu của đội này. Dữ liệu ' + esc(s0.clubChanged.from) + ' vẫn được giữ riêng.'] :
-            ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' (trước đó: ' + esc(s0.clubChanged.from) + '). Dữ liệu đội cũ được cất riêng, quay lại save cũ sẽ tự khôi phục.', 'Đọc lại cho đội mới: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.', 'Nhận nhầm? Vào tab Dữ liệu → "Đổi CLB".'].concat(s0.clubChanged.dropped ? ['Đủ 10 slot nên dữ liệu ' + esc(s0.clubChanged.dropped) + ' (lâu không dùng nhất) đã bị thay.'] : [])));
+            ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' (trước đó: ' + esc(s0.clubChanged.from) + '). Dữ liệu đội cũ được cất riêng, quay lại save cũ sẽ tự khôi phục.', 'Đọc lại cho đội mới: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.', 'Nhận nhầm? Vào tab Save/Load.'].concat(s0.clubChanged.dropped ? ['Đủ 10 slot nên dữ liệu ' + esc(s0.clubChanged.dropped) + ' (lâu không dùng nhất) đã bị thay.'] : [])));
           s0.clubChanged = null; FM.save();
         }
         var s = FM.load(); addLog(s, sc.vi + (r.title ? ': ' + r.title : '')); FM.save();
-        return r;
+        return extra(r);
       } catch (e) {
         return { id: sc.id, screen: sc.vi, title: sc.vi, cards: [card('Lỗi khi phân tích', 'bad', [esc(String(e && e.stack || e))])] };
       }
     }
     // unknown: still learn the club name and attributes if present
     var a = FM.parseAttributes(d);
+    if (left.length) return extra({ id: 'departure', screen: 'Tin chuyển nhượng', title: 'Rời đội', cards: [] });
     return { id: 'unknown', title: 'Chưa nhận ra màn hình này', cards: [card('Màn hình chưa hỗ trợ', 'info', [
       'App nhận ra: hồ sơ cầu thủ, danh sách đội, Team Report, Medical Centre, trước trận, trong trận, chiến thuật hai đội, thay người, họp sau trận, nói chuyện, tập luyện, Coach/Scout Report, trả giá, đàm phán lương, tài chính, bộ lọc tìm người.',
       Object.keys(a).length ? 'Đọc được ' + Object.keys(a).length + ' chỉ số nhưng không rõ của ai.' : null

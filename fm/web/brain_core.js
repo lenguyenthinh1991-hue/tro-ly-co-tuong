@@ -374,6 +374,11 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     return p || null;
   }
   function allPlayers() { var s = load(); return Object.keys(s.players).map(function (k) { return s.players[k]; }); }
+  /** mark a player as ours (seen on one of our screens); also counts for an ongoing squad refresh */
+  function markOurs(p) {
+    if (!p) return; p.ours = true; p.seenAt = Date.now();
+    var s = load(); if (s.roster && s.roster.seen && p.key) s.roster.seen[p.key] = 1;
+  }
   function ourPlayers() {
     var s = load();
     return allPlayers().filter(function (p) { return p.ours || (s.club && p.club && norm(p.club) === norm(s.club)); });
@@ -385,7 +390,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     ATTRS: ATTRS, ATTR_VI: ATTR_VI, attrKey: attrKey, attrShort: attrShort, parseAttributes: parseAttributes,
     ROLES: ROLES, roleList: roleList, roleByName: roleByName, roleByAbbr: roleByAbbr, roleLabel: roleLabel,
     roleScore: roleScore, bestRoles: bestRoles, weakestAttr: weakestAttr, isGkAttrs: isGkAttrs,
-    load: load, save: save, reset: reset, pkey: pkey, player: player, allPlayers: allPlayers, ourPlayers: ourPlayers,
+    load: load, save: save, reset: reset, pkey: pkey, player: player, allPlayers: allPlayers, ourPlayers: ourPlayers, markOurs: markOurs,
     setRoleOverride: function (name, attrs) { var s = load(); s.roles[name] = attrs; roleOverrides = s.roles; },
     _setMem: function (m) { mem = m; }
   });

@@ -127,32 +127,37 @@
   function pool() {
     return FM.ourPlayers().filter(function (p) { return avail(p).ok && Object.keys(effAreas(p)).length; });
   }
+  /** Hungarian algorithm, n rows (slots) <= m cols (players); null = not allowed. Returns col index per row or -1. */
+  function assignMax(V, m) {
+    var n = V.length; if (!n) return [];
+    var M = Math.max(m, n), BIG = 1e6, i, j;
+    var cost = function (r, c) { var v = c < m ? V[r][c] : null; return v == null ? BIG : 100 - v; };
+    var u = new Array(n + 1).fill(0), v = new Array(M + 1).fill(0), p = new Array(M + 1).fill(0), way = new Array(M + 1).fill(0);
+    for (i = 1; i <= n; i++) {
+      p[0] = i; var j0 = 0, minv = new Array(M + 1).fill(Infinity), usedc = new Array(M + 1).fill(false);
+      do {
+        usedc[j0] = true; var i0 = p[j0], delta = Infinity, j1 = 0;
+        for (j = 1; j <= M; j++) if (!usedc[j]) {
+          var cur = cost(i0 - 1, j - 1) - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (j = 0; j <= M; j++) { if (usedc[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do { var jn = way[j0]; p[j0] = p[jn]; j0 = jn; } while (j0);
+    }
+    var asg = new Array(n).fill(-1);
+    for (j = 1; j <= M; j++) if (p[j] && j - 1 < m && V[p[j] - 1][j - 1] != null) asg[p[j] - 1] = j - 1;
+    return asg;
+  }
   function bestXI(fname, opts) {
     opts = opts || {};
     var slots = (opts.slots || FORMATIONS[fname]).map(function (s, i) { return Object.assign({ i: i }, s, opts.roleOverride && opts.roleOverride[i] ? { roles: opts.roleOverride[i] } : {}); });
     var ps = opts.pool || pool();
     var val = slots.map(function (sl) { return ps.map(function (p) { return slotValue(p, sl); }); });
-    var asg = slots.map(function () { return -1; }), used = {};
-    // greedy
-    var pairs = [];
-    slots.forEach(function (sl, i) { ps.forEach(function (p, j) { if (val[i][j]) pairs.push([val[i][j].v, i, j]); }); });
-    pairs.sort(function (a, b) { return b[0] - a[0]; });
-    pairs.forEach(function (x) { if (asg[x[1]] < 0 && !used[x[2]]) { asg[x[1]] = x[2]; used[x[2]] = 1; } });
-    function V(i, j) { return j >= 0 && val[i][j] ? val[i][j].v : -20; }
-    // local improvement: swaps between slots, and slot <-> bench
-    for (var it = 0; it < 6; it++) {
-      var improved = false;
-      for (var i = 0; i < slots.length; i++) {
-        for (var k = i + 1; k < slots.length; k++) {
-          if (V(i, asg[k]) + V(k, asg[i]) > V(i, asg[i]) + V(k, asg[k]) + 0.01) { var t = asg[i]; asg[i] = asg[k]; asg[k] = t; improved = true; }
-        }
-        for (var j = 0; j < ps.length; j++) {
-          if (used[j]) continue;
-          if (V(i, j) > V(i, asg[i]) + 0.01) { if (asg[i] >= 0) delete used[asg[i]]; asg[i] = j; used[j] = 1; improved = true; }
-        }
-      }
-      if (!improved) break;
-    }
+    // exact best assignment (Hungarian algorithm): maximises the total over all 11 slots at once
+    var asg = assignMax(val.map(function (row) { return row.map(function (c) { return c ? c.v : null; }); }), ps.length);
     var xi = slots.map(function (sl, i) {
       var j = asg[i];
       return { slot: sl, p: j >= 0 ? ps[j] : null, val: j >= 0 ? val[i][j] : null };
@@ -789,5 +794,5 @@
     return v ? v.v : null;
   }
   function unknownPos() { return FM.ourPlayers().filter(function (p) { return avail(p).ok && !Object.keys(effAreas(p)).length; }); }
-  Object.assign(FM, { areaValue: areaValue, unknownPos: unknownPos, effAreas: effAreas, isKeeper: isKeeper, FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
+  Object.assign(FM, { assignMax: assignMax, areaValue: areaValue, unknownPos: unknownPos, effAreas: effAreas, isKeeper: isKeeper, FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
 })(FM);
