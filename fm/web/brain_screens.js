@@ -222,10 +222,27 @@
     return cand.length ? cand[0].t.trim() : null;
   }
   function headerPlayerName(doc) {
+    // "12. Name" (with squad number)
     var l = doc.lines.filter(function (l) { return l.b[1] < 0.06 && /\d+\.\s*[A-Z]/.test(l.t); })[0];
-    if (!l) return null;
-    var m = l.t.match(/\d+\.\s*(.+)$/);
-    return m ? m[1].trim() : null;
+    if (l) { var m = l.t.match(/\d+\.\s*(.+)$/); if (m) return m[1].trim(); }
+    // no number: the name is the line just above the "Player Profile" subtitle (arrow icons may be read as junk)
+    var sub = doc.lines.filter(function (l) { return l.cy < 0.15 && /player profile|profile$/i.test(l.t.trim()); })[0];
+    var card = doc.lines.filter(function (l) { return l.cx < 0.3 && l.cy > 0.2 && l.cy < 0.45 && /^[A-ZÀ-Þ][A-ZÀ-Þ'\- ]{2,}$/.test(l.t.trim()); })[0];
+    var surname = card ? card.t.trim() : null;
+    if (sub) {
+      var up = doc.lines.filter(function (x) { return x !== sub && x.cy < sub.cy - 0.01 && x.b[1] < 0.08 && x.b[2] > sub.b[0] && x.b[0] < sub.b[2] + 0.05 && /[A-Za-zÀ-ÿ]{2,}/.test(x.t); })
+        .sort(function (a, b) { return b.cy - a.cy; })[0];
+      if (up) {
+        var t = up.t.replace(/^[^A-Za-zÀ-ÿ]+/, '').replace(/[^A-Za-zÀ-ÿ'.\- ]/g, '').replace(/\s+/g, ' ').trim();
+        var w = t.split(' ');
+        if (w.length >= 3 && /^[A-Za-z]$/.test(w[0])) { w.shift(); t = w.join(' '); }   // "A Will Hughes": arrow read as a letter
+        if (surname) {
+          var i = norm(t).lastIndexOf(norm(surname).split(' ')[0]);
+          if (i >= 0) return t;
+        } else if (/[A-Za-zÀ-ÿ]{3,}/.test(t)) return t;
+      }
+    }
+    return surname ? FM.titleCase(surname) : null;
   }
   function nameRows(doc, region) {
     // "Lastname, I" names
@@ -1250,7 +1267,9 @@
       cards.push(card('Chỉ số', 'info', [highs.length ? '💪 Mạnh: ' + esc(highs.join(', ')) : null, lows.length ? '⚠️ Yếu: ' + esc(lows.join(', ')) : null]));
       if (p.ours !== false) cards = cards.concat(trainingAdvice(p));
     } else {
-      cards.push(card('Chưa đọc được chỉ số', 'warn', ['Đảm bảo bảng chỉ số hiện đầy đủ trên màn hình rồi bấm 📷 lại.']));
+      var nA = Object.keys(p.attrs || {}).length;
+      cards.push(card(nA ? 'Mới đọc được ' + nA + '/23 chỉ số' : 'Chưa đọc được chỉ số', 'warn', [nA ? 'Đã lưu: ' + esc(Object.keys(p.attrs).map(function (k) { return FM.attrShort(k) + ' ' + p.attrs[k]; }).join(', ')) + '.' : null,
+        'Bảng trợ lý đang che phần chỉ số bên phải → bấm — để thu nhỏ (Tự đọc vẫn chạy) hoặc kéo bảng sang trái, app sẽ ghép thêm các chỉ số còn lại.']));
     }
     return cards;
   }
