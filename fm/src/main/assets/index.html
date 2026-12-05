@@ -2737,12 +2737,16 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       var r = FM.roleByName(rn); if (!r) return;
       if ((r.group === 'GK') !== gk) return;
       var sc = FM.roleScore(p.attrs || {}, r);
-      if (sc != null && (!best || sc > best.sc)) best = { role: r, sc: sc };
+      if (sc == null) return;
+      // unknown key attributes count against him, so a player with all of them known and good wins
+      var miss = r.attrs.filter(function (k) { return (p.attrs || {})[k] == null; }).length;
+      var adj = sc - miss * 0.8;
+      if (!best || adj > best.adj) best = { role: r, sc: sc, adj: adj, miss: miss };
     });
     var approx = !best;
-    var v = best ? best.sc : baseScore(p);
+    var v = best ? best.adj : baseScore(p) - 1;   // never let a guess beat real attributes
     var a = avail(p);
-    return { v: v - areaPen - a.pen, raw: v, role: best ? best.role : FM.roleByName(sl.roles[0]), approx: approx, areaPen: areaPen, notes: a.notes };
+    return { v: v - areaPen - a.pen, raw: best ? best.sc : v, miss: best ? best.miss : null, role: best ? best.role : FM.roleByName(sl.roles[0]), approx: approx, areaPen: areaPen, notes: a.notes };
   }
 
   // ================================================================ optimiser
@@ -2788,7 +2792,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     var total = xi.reduce(function (s, x) { return s + (x.val ? x.val.v : -20); }, 0);
     var approxN = xi.filter(function (x) { return x.val && x.val.approx; }).length;
     var bench = benchFor(xi, ps);
-    return { name: fname, xi: xi, total: total, avg: total / xi.length, approx: approxN, bench: bench, missing: xi.filter(function (x) { return !x.p; }).length };
+    return { name: fname, pool: ps, xi: xi, total: total, avg: total / xi.length, approx: approxN, bench: bench, missing: xi.filter(function (x) { return !x.p; }).length };
   }
   // avoid identical roles on paired positions when an alternative is almost as good
   function diversify(xi) {
@@ -2968,7 +2972,20 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     var lines = r.xi.map(function (x) {
       if (!x.p) return '⚠️ ' + esc(slotName(x.slot)) + ': <i>không có ai</i>';
       var v = x.val;
-      return esc(slotName(x.slot)) + ': ' + b(x.p.name) + ' — ' + esc(v.role.name) + (v.approx ? ' <span class="muted">(ước lượng)</span>' : ' ' + v.raw.toFixed(1)) +
+      // key attributes of the role, and whether someone else is better at it
+      var keys = v.approx ? '' : ' <span class="muted">(' + v.role.attrs.map(function (k) { var a = (x.p.attrs || {})[k]; return FM.attrShort(k) + ' ' + (a == null ? '?' : a); }).join(' · ') + ')</span>';
+      var rival = null;
+      if (!v.approx) (r.pool || []).forEach(function (q) {
+        if (q === x.p || isKeeper(q) !== (x.slot.area === 'GK')) return;
+        var can = fitArea(q, x.slot.area); if (can == null || can >= 9) return;   // only players who can play there
+        if (r.xi.some(function (y) { return y.p === q && y.slot.area === x.slot.area; })) return;   // the partner in the same position
+        var sc = FM.roleScore(q.attrs || {}, v.role);
+        if (sc != null && sc > v.raw + 0.4 && v.role.attrs.every(function (k) { return (q.attrs || {})[k] != null; }) && (!rival || sc > rival.sc)) rival = { q: q, sc: sc, can: fitArea(q, x.slot.area) };
+      });
+      var top = !v.approx && !rival ? ' ⭐' : '';
+      var riv = rival ? '<br><span class="muted">↳ ' + esc(rival.q.name) + ' hợp vai trò này hơn (' + rival.sc.toFixed(1) + ')' +
+        (r.xi.some(function (y) { return y.p === rival.q; }) ? ' nhưng đang được xếp ở vị trí khác (tổng đội mạnh hơn)' : avail(rival.q).ok ? ' nhưng lệch vị trí' : ' nhưng đang chấn thương/không sẵn sàng') + '</span>' : '';
+      return esc(slotName(x.slot)) + ': ' + b(x.p.name) + ' — ' + esc(v.role.name) + (v.approx ? ' <span class="muted">(ước lượng, chưa có chỉ số)</span>' : ' ' + v.raw.toFixed(1) + top + keys) + riv +
         (v.areaPen > 0 && v.areaPen < 3 ? ' <span class="muted">(trái sở trường)</span>' : '') + (v.notes && v.notes.length ? ' ⚠️ ' + esc(v.notes.join(', ')) : '');
     });
     if (!compact && r.bench.length) lines.push('<span class="muted">Dự bị: ' + r.bench.map(function (p) { return esc(p.name); }).join(', ') + '</span>');
