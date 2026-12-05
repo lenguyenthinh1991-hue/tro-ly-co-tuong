@@ -70,8 +70,35 @@
     if (p.ca != null) v += (p.ca - 2.5) * 1.5;
     return v;
   }
+  // broad positions from the profile card word ("Midfielder", "Centre-back"...)
+  var CARD_POS = [[/goalkeeper/i, ['GK']], [/defensive midfielder/i, ['DM']], [/attacking midfielder/i, ['AMC']], [/wide midfielder|left midfielder/i, ['ML', 'MR']],
+    [/right midfielder/i, ['MR', 'ML']], [/wing-?back/i, ['WBL', 'WBR', 'DL', 'DR']], [/left[- ]back/i, ['DL', 'WBL']], [/right[- ]back/i, ['DR', 'WBR']], [/full[- ]back/i, ['DL', 'DR']],
+    [/centre[- ]back|central defender|defender/i, ['DC']], [/winger/i, ['AML', 'AMR', 'ML', 'MR']], [/striker|forward/i, ['ST']], [/midfielder/i, ['MC', 'DM']]];
+  function cardAreas(p) {
+    var t = p.cardPos || p.posName || ''; if (!t) return null;
+    for (var i = 0; i < CARD_POS.length; i++) if (CARD_POS[i][0].test(t)) { var o = {}; CARD_POS[i][1].forEach(function (a) { o[a] = 1; }); return o; }
+    return null;
+  }
+  /** is he a goalkeeper? attributes and profile card beat a (possibly misread) position list */
+  function isKeeper(p) {
+    var n = Object.keys(p.attrs || {}).length;
+    if (n >= 5) return FM.isGkAttrs(p.attrs);
+    if (p.cardPos) return /goalkeeper/i.test(p.cardPos);
+    if (p.pitchGk != null) return p.pitchGk;
+    return !!(p.areas && p.areas.GK);
+  }
+  function effAreas(p) {
+    var a = Object.assign({}, p.areas || {}), c = cardAreas(p);
+    var keys = Object.keys(a);
+    if (c && (!keys.length || !keys.some(function (k) { return c[k]; }))) a = c;   // misread list: trust the card
+    var gk = isKeeper(p);
+    if (gk) return { GK: 1 };
+    delete a.GK;
+    if (!Object.keys(a).length && p.pitchArea && p.pitchArea !== 'GK') a[p.pitchArea] = 1;   // where he plays on our pitch
+    return a;
+  }
   function fitArea(p, area) {
-    var a = p.areas || {};
+    var a = effAreas(p);
     if (!Object.keys(a).length) return null;
     if (a[area]) return 0;
     var best = 9;
@@ -80,14 +107,13 @@
   }
   function slotValue(p, sl) {
     var gk = sl.area === 'GK';
+    if (gk !== isKeeper(p)) return null;          // keepers only in goal, outfielders never in goal
     var areaPen = fitArea(p, sl.area);
-    var isGk = p.areas ? !!p.areas.GK : FM.isGkAttrs(p.attrs);
-    if (gk !== isGk && (p.areas || FM.isGkAttrs(p.attrs))) return null;
-    if (areaPen == null) areaPen = 3; // unknown positions
-    if (areaPen >= 9) return null;
+    if (areaPen == null || areaPen >= 9) return null; // unknown or wrong position: never guess
     var best = null;
     sl.roles.forEach(function (rn) {
       var r = FM.roleByName(rn); if (!r) return;
+      if ((r.group === 'GK') !== gk) return;
       var sc = FM.roleScore(p.attrs || {}, r);
       if (sc != null && (!best || sc > best.sc)) best = { role: r, sc: sc };
     });
@@ -99,7 +125,7 @@
 
   // ================================================================ optimiser
   function pool() {
-    return FM.ourPlayers().filter(function (p) { return avail(p).ok && (p.areas || (p.attrs && Object.keys(p.attrs).length >= 8)); });
+    return FM.ourPlayers().filter(function (p) { return avail(p).ok && Object.keys(effAreas(p)).length; });
   }
   function bestXI(fname, opts) {
     opts = opts || {};
@@ -163,16 +189,16 @@
     var inXI = {}; xi.forEach(function (x) { if (x.p) inXI[x.p.key] = 1; });
     var rest = ps.filter(function (p) { return !inXI[p.key]; });
     var out = [];
-    var gk = rest.filter(function (p) { return p.areas && p.areas.GK; })[0];
+    var gk = rest.filter(function (p) { return isKeeper(p); })[0];
     if (gk) out.push(gk);
     // one cover per line, then best remaining
     ['DC', 'DL', 'DR', 'MC', 'AML', 'AMR', 'ST'].forEach(function (a) {
       if (out.length >= 7) return;
-      var c = rest.filter(function (p) { return out.indexOf(p) < 0 && p.areas && p.areas[a]; })
+      var c = rest.filter(function (p) { return out.indexOf(p) < 0 && !isKeeper(p) && effAreas(p)[a]; })
         .sort(function (x, y) { return quality(y) - quality(x); })[0];
       if (c) out.push(c);
     });
-    rest.filter(function (p) { return out.indexOf(p) < 0 && !(p.areas && p.areas.GK); }).sort(function (x, y) { return quality(y) - quality(x); })
+    rest.filter(function (p) { return out.indexOf(p) < 0 && !isKeeper(p); }).sort(function (x, y) { return quality(y) - quality(x); })
       .forEach(function (p) { if (out.length < 7) out.push(p); });
     return out;
   }
@@ -438,6 +464,8 @@
       ]));
       return cards;
     }
+    var unk = unknownPos();
+    if (unk.length) cards.push(card('Chưa biết vị trí', 'warn', [esc(unk.map(function (p) { return p.name; }).join(', ')) + ' chưa được xếp vì app chưa biết họ đá vị trí nào → mở hồ sơ (thẻ ghi Midfielder/Centre-back…) hoặc Club Squad và bấm 📷.']));
     var dq = res.withAttrs < 14 ? card('Độ chính xác', 'warn', ['Có chỉ số đầy đủ của ' + res.withAttrs + '/' + res.pool + ' cầu thủ. Người không có chỉ số được ước lượng theo điểm trung bình/vị trí — mở hồ sơ họ và bấm 📷 để chính xác hơn.']) : null;
     if (dq) cards.push(dq);
     // formations
@@ -759,5 +787,6 @@
     var v = slotValue(p, S(area, roles));
     return v ? v.v : null;
   }
-  Object.assign(FM, { areaValue: areaValue, FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
+  function unknownPos() { return FM.ourPlayers().filter(function (p) { return avail(p).ok && !Object.keys(effAreas(p)).length; }); }
+  Object.assign(FM, { areaValue: areaValue, unknownPos: unknownPos, effAreas: effAreas, isKeeper: isKeeper, FORMATIONS: FORMATIONS, bestXI: bestXI, rankFormations: rankFormations, analyzeTeam: analyzeTeam, planCards: planCards, matchPlanCards: matchPlanCards, profile: profile, settingsFor: settingsFor });
 })(FM);

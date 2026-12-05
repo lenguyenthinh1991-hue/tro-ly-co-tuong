@@ -1061,7 +1061,7 @@
   ];
   screen({
     id: 'teamreport', vi: 'Báo cáo đội (Team Report)',
-    detect: function (d) { return d.has('team report'); },
+    detect: function (d) { var t = norm(headerTitle(d)); if (/tactics/.test(t) || d.has('create tactic')) return false; return d.has('team report'); },
     run: function (d, ctx) {
       var s = FM.load();
       if (setClub(headerClub(d), true) === 'other') return { title: 'Báo cáo đội khác', cards: [card('Team Report của ' + esc(headerClub(d) || 'đội khác'), 'info', ['Không phải đội bạn (' + esc(s.club) + ') nên app không ghi nhớ. Nếu bạn đã đổi CLB: mở Club Finances rồi bấm 📷.'])] };
@@ -1202,6 +1202,9 @@
       var p = FM.player(name, true);
       Object.assign(p.attrs, attrs);
       var age = d.text.match(/(\d{2}) yrs/); if (age) p.age = +age[1];
+      // position word on the player card under the surname ("Midfielder", "Centre-back", "Goalkeeper")
+      var cpos = d.lines.filter(function (l) { return l.cx < 0.3 && l.cy > 0.3 && l.cy < 0.48 && /^(goalkeeper|(left |right |centre[- ]|full[- ]|wing[- ])?back|(central |centre[- ])?defender|centre-back|(defensive |attacking |central |wide |left |right )?midfielder|(left |right )?winger|striker|(centre[- ])?forward|wing-back)$/i.test(l.t.replace(/[^A-Za-z\- ]/g, '').trim()); })[0];
+      if (cpos) p.cardPos = cpos.t.replace(/[^A-Za-z\- ]/g, '').trim();
       function above(label) { var w = d.findWords(label)[0]; if (!w) return null; var l = d.above(w, 0.07, 0.03)[0]; return l ? l.t : null; }
       var v = above('Value'); if (v && /€/.test(v)) p.value = money(v);
       var wg = above('Wage'); if (wg && /€/.test(wg)) p.wage = money(wg);
@@ -1502,6 +1505,20 @@
       }
       // pitch roles (formation / opposition formation tab)
       var roles = readPitchRoles(d);
+      if (!opp && roles.length >= 7) {
+        var gkr = roles.filter(function (r) { return r.role.group === 'GK'; })[0];
+        var midX = gkr ? gkr.x : roles.reduce(function (a, r) { return a + r.x; }, 0) / roles.length;
+        roles.forEach(function (r) {
+          var nm = d.lines.filter(function (l) { return l.cy > r.y + 0.02 && l.cy < r.y + 0.09 && Math.abs(l.cx - r.x) < 0.06 && /^[A-ZÀ-Þ][a-zà-ÿ'\-]{2,}/.test(l.t.trim()); })[0];
+          var p = nm ? FM.player(nm.t.trim(), false) : null;
+          if (p) {
+            var g = r.role.group, side = r.x < midX - 0.03 ? 'L' : r.x > midX + 0.03 ? 'R' : 'C';
+            p.pitchGk = g === 'GK';
+            p.pitchArea = { GK: 'GK', CD: 'DC', DM: 'DM', CM: 'MC', AM: 'AMC', ST: 'ST', FB: side === 'R' ? 'DR' : 'DL', W: side === 'R' ? 'AMR' : 'AML' }[g];
+          }
+        });
+        FM.save();
+      }
       if (roles.length >= 7) {
         var xs = roles.map(function (r) { return r.x; });
         var fa = flankAnalysis(roles, Math.min.apply(null, xs), Math.max.apply(null, xs));
