@@ -490,10 +490,11 @@
     }
     // plans
     res.plans.forEach(function (pl) {
-      var items = ['Phong cách: ' + b(pl.style) + ' · Sơ đồ: ' + b(pl.xi.name)];
-      if (pl.why) items.push('<i>' + esc(pl.why) + '</i>');
+      // order: players + roles, then tactic settings, then substitutes
+      var items = ['<b>Đội hình ' + esc(pl.xi.name) + '</b>'].concat(xiLines(pl.xi, true));
+      items.push('<b>Chiến thuật</b> · Phong cách: ' + b(pl.style) + (pl.why ? ' — <i>' + esc(pl.why) + '</i>' : ''));
       items = items.concat(settingsLines(pl.set));
-      items = items.concat(xiLines(pl.xi, pl.slot !== 'A'));
+      if (pl.xi.bench && pl.xi.bench.length) items.push('<b>Dự bị:</b> ' + pl.xi.bench.map(function (p) { return esc(p.name); }).join(', '));
       if (pl.alts && pl.alts.length) items.push('<span class="muted">Phương án phá thế khác: ' + esc(pl.alts.join(', ')) + '</span>');
       cards.push(card('Ô ' + pl.slot + ' — ' + pl.title, pl.slot === 'A' ? 'good' : 'info', items));
     });

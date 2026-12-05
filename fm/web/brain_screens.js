@@ -33,9 +33,28 @@
   }
   var CLUB_FIELDS = ['team', 'medical', 'finance', 'prematch', 'match', 'plan', 'spTakers', 'tactic', 'targets', 'results'];
   function blankField(k) { return k === 'medical' ? { injuries: {}, risk: {}, updated: 0 } : k === 'tactic' ? { our: {}, opp: {} } : k === 'results' ? [] : k === 'plan' ? null : {}; }
+  var SLOTS = 10;
+  /** keep each club in one of 10 slots; when all are full the least recently used club is dropped */
+  function slotFor(s, club) {
+    if (!Array.isArray(s.clubSlots)) s.clubSlots = [];
+    while (s.clubSlots.length < SLOTS) s.clubSlots.push(null);
+    var i = s.clubSlots.findIndex(function (c) { return c && sameClub(c, club); });
+    if (i >= 0) { s.clubSlots[i] = club; return null; }
+    // adopt clubs saved before slots existed
+    i = s.clubSlots.indexOf(null);
+    if (i >= 0) { s.clubSlots[i] = club; return null; }
+    var lru = -1, lt = Infinity;
+    s.clubSlots.forEach(function (c, j) { if (c === s.club) return; var t = (s.saves && s.saves[c] && s.saves[c].at) || 0; if (t < lt) { lt = t; lru = j; } });
+    var gone = s.clubSlots[lru];
+    if (s.saves) delete s.saves[gone];
+    s.clubSlots[lru] = club;
+    addLog(s, 'Đủ 10 slot: xoá dữ liệu ' + gone + ' (lâu không dùng nhất) để lưu ' + club);
+    return gone;
+  }
   function stashClub(s) {
     if (!s.club) return;
     s.saves = s.saves || {};
+    slotFor(s, s.club);
     var st = { ours: Object.keys(s.players).filter(function (k) { return s.players[k].ours; }), at: Date.now() };
     CLUB_FIELDS.forEach(function (k) { st[k] = s[k]; });
     s.saves[s.club] = st;
@@ -49,7 +68,8 @@
     CLUB_FIELDS.forEach(function (k) { s[k] = st && st[k] != null ? st[k] : blankField(k); });
     if (st) st.ours.forEach(function (k) { if (s.players[k]) s.players[k].ours = true; });
     s.club = key || name;
-    if (old) { addLog(s, 'Chuyển CLB: ' + old + ' → ' + s.club + (st ? ' (khôi phục dữ liệu cũ)' : ' (CLB mới)')); s.clubChanged = { from: old, to: s.club, restored: !!st, at: Date.now() }; }
+    var dropped = slotFor(s, s.club);
+    if (old) { addLog(s, 'Chuyển CLB: ' + old + ' → ' + s.club + (st ? ' (khôi phục dữ liệu cũ)' : ' (CLB mới)')); s.clubChanged = { from: old, to: s.club, restored: !!st, dropped: dropped, at: Date.now() }; }
   }
   /** strong screens (finances, medical, post-match, talk, pre-match) belong to the manager's own club; weak ones (squad, team report) may show any club. Returns 'other' when a weak screen shows a different club. */
   function setClub(name, weak) {
@@ -63,6 +83,25 @@
     switchClub(s, name);
     return true;
   }
+  FM.slotList = function () {
+    var s = FM.load(); if (!Array.isArray(s.clubSlots)) s.clubSlots = [];
+    // move clubs saved before slots existed into free slots
+    Object.keys(s.saves || {}).concat(s.club ? [s.club] : []).forEach(function (c) { if (!s.clubSlots.some(function (x) { return x && sameClub(x, c); })) slotFor(s, c); });
+    while (s.clubSlots.length < SLOTS) s.clubSlots.push(null);
+    return s.clubSlots.map(function (c, i) {
+      if (!c) return { i: i, club: null };
+      var cur = s.club && sameClub(c, s.club), sv = (s.saves || {})[c] || {};
+      var n = cur ? FM.ourPlayers().length : (sv.ours || []).length;
+      return { i: i, club: c, current: !!cur, players: n, at: cur ? Date.now() : sv.at, results: ((cur ? s.results : sv.results) || []).length };
+    });
+  };
+  FM.useSlot = function (i) { var s = FM.load(); var c = (s.clubSlots || [])[i]; if (!c || (s.club && sameClub(c, s.club))) return false; switchClub(s, c); FM.save(); return true; };
+  FM.clearSlot = function (i) {
+    var s = FM.load(); var c = (s.clubSlots || [])[i]; if (!c) return;
+    if (s.club && sameClub(c, s.club)) { FM.forgetClub(); s = FM.load(); }
+    if (s.saves) delete s.saves[c];
+    s.clubSlots[i] = null; addLog(s, 'Xoá slot ' + (i + 1) + ': ' + c); FM.save();
+  };
   FM.forgetClub = function () { var s = FM.load(); stashClub(s); Object.keys(s.players).forEach(function (k) { s.players[k].ours = false; }); CLUB_FIELDS.forEach(function (k) { s[k] = blankField(k); }); addLog(s, 'Bỏ CLB ' + s.club + ', chờ nhận CLB mới'); s.club = null; FM.save(); };
   function sameClub(a, b) {
     var x = norm(a).replace(/[^a-z ]/g, '').trim(), y = norm(b).replace(/[^a-z ]/g, '').trim();
@@ -310,7 +349,7 @@
             var o = opts.filter(function (o) { return o.role === x.r; })[0];
             return (i === 0 ? '✅ ' : '• ') + FM.roleLabel(x.r) + ': ' + b(x.sc.toFixed(1)) + (o && o.rec ? ' <span class="muted">(★ game gợi ý)</span>' : '');
           }).concat([top ? 'Hợp nhất theo chỉ số: ' + b(top.r.name) + '. ★ của game chỉ là vai trò sở trường cá nhân, hãy chọn theo hệ thống và đối thủ.' : null])));
-          if (s.slots) s.slots[norm(name)] = opts.map(function (o) { return o.role.name; });
+          if (s.clubSlots) s.clubSlots[norm(name)] = opts.map(function (o) { return o.role.name; });
         } else {
           cards.push(card('Chưa có chỉ số của ' + name, 'warn', ['Mở hồ sơ cầu thủ (Player Profile) của ' + esc(name) + ' và bấm 📷 để app tính điểm từng vai trò.']));
         }
@@ -2078,7 +2117,7 @@
         if (s0.clubChanged && Date.now() - s0.clubChanged.at < 15000 ) {
           r.cards.unshift(card('🔁 Đã chuyển sang ' + s0.clubChanged.to, 'warn', s0.clubChanged.restored ?
             ['Bạn quay lại save ' + esc(s0.clubChanged.to) + ' → app khôi phục dữ liệu đã lưu của đội này. Dữ liệu ' + esc(s0.clubChanged.from) + ' vẫn được giữ riêng.'] :
-            ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' (trước đó: ' + esc(s0.clubChanged.from) + '). Dữ liệu đội cũ được cất riêng, quay lại save cũ sẽ tự khôi phục.', 'Đọc lại cho đội mới: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.', 'Nhận nhầm? Vào tab Dữ liệu → "Đổi CLB".']));
+            ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' (trước đó: ' + esc(s0.clubChanged.from) + '). Dữ liệu đội cũ được cất riêng, quay lại save cũ sẽ tự khôi phục.', 'Đọc lại cho đội mới: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.', 'Nhận nhầm? Vào tab Dữ liệu → "Đổi CLB".'].concat(s0.clubChanged.dropped ? ['Đủ 10 slot nên dữ liệu ' + esc(s0.clubChanged.dropped) + ' (lâu không dùng nhất) đã bị thay.'] : [])));
           s0.clubChanged = null; FM.save();
         }
         var s = FM.load(); addLog(s, sc.vi + (r.title ? ': ' + r.title : '')); FM.save();

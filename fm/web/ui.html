@@ -153,9 +153,13 @@ th{color:var(--mut);font-weight:500}
     var saves = Object.keys(s.saves || {}).filter(function (c) { return c !== s.club; });
     return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'CLB đang quản lý: ' + esc(s.club || '(chưa biết)'), tone: s.club ? 'info' : 'warn', items: [
       'App tự nhận CLB từ góc trên bên trái các màn của đội bạn (Club Finances, Medical Centre, Pre-Match, Post-Match, nói chuyện với cầu thủ). Bắt đầu save mới hay quay lại save cũ đều tự chuyển; dữ liệu mỗi đội được cất riêng.',
-      saves.length ? 'Đã lưu riêng: ' + saves.map(esc).join(', ') : null,
       '<button onclick="UI.forget()">Đổi CLB (nhận nhầm / save mới)</button> <span class="muted">→ rồi mở Club Finances và bấm 📷</span>'
-    ].filter(Boolean) }) + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
+    ].filter(Boolean) }) + cardHtml({ h: '10 slot lưu dữ liệu đội', tone: 'info', items: FM.slotList().map(function (sl) {
+      if (!sl.club) return '<span class="muted">Slot ' + (sl.i + 1) + ': trống</span>';
+      return 'Slot ' + (sl.i + 1) + ': <b>' + esc(sl.club) + '</b>' + (sl.current ? ' ✅ đang dùng' : '') +
+        ' <span class="muted">· ' + sl.players + ' cầu thủ · ' + sl.results + ' trận' + (sl.at && !sl.current ? ' · ' + new Date(sl.at).toLocaleDateString('vi-VN') : '') + '</span><br>' +
+        (sl.current ? '' : '<button onclick="UI.useSlot(' + sl.i + ')">Dùng</button> ') + '<button onclick="UI.clearSlot(' + sl.i + ')">Xoá</button>';
+    }).concat(['<span class="muted">Mỗi CLB tự vào một slot khi app nhận ra. Đủ 10 slot thì CLB lâu không dùng nhất bị thay. Bấm Xoá 2 lần trong 3 giây để xoá.</span>']) }) + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
       'Cầu thủ đội bạn: ' + FM.ourPlayers().length + ' · tổng cộng: ' + Object.keys(s.players).length,
       'Vai trò đã học từ game: ' + Object.keys(s.roles || {}).length
     ] }) + '<div class="card"><h3>Nhật ký</h3><div class="log">' + (s.log || []).slice(0, 15).map(function (l) {
@@ -178,6 +182,12 @@ th{color:var(--mut);font-weight:500}
     player: function (k) {
       var p = FM.load().players[k]; if (!p) return;
       last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
+    },
+    useSlot: function (i) { if (FM.useSlot(i)) { last = null; render(); call('toast', 'Đã chuyển sang ' + FM.load().club); } },
+    clearSlot: function (i) {
+      var k = 'slot' + i;
+      if (UI._armS !== k || Date.now() - (UI._armT || 0) > 3000) { UI._armS = k; UI._armT = Date.now(); call('toast', 'Bấm Xoá lần nữa trong 3 giây để xoá slot ' + (i + 1)); return; }
+      UI._armS = null; FM.clearSlot(i); last = null; render(); call('toast', 'Đã xoá slot ' + (i + 1));
     },
     forget: function () { FM.forgetClub(); last = null; render(); call('toast', 'Mở Club Finances và bấm 📷 để app nhận CLB'); },
     reset: function () {
