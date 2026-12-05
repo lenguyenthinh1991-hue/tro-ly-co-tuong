@@ -1680,7 +1680,10 @@
     if (home) m.home = home;
     if (away) m.away = away;
     if (hg != null) { m.ocrHg = hg; m.ocrAg = ag; }
-    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }        // score fixed by hand wins until cleared or a new match
+    // a hand-fixed score holds only while the app keeps reading the same (wrong) score it read when you fixed it;
+    // as soon as the reading changes (a goal), the app follows its own reading again
+    if (m.manual && hg != null && (m.manual.from == null || hg !== m.manual.from[0] || ag !== m.manual.from[1])) delete m.manual;
+    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }
     else if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
     var opp = s.prematch && s.prematch.opp;
     var hc = labelIsClub(m.home || '', s.club), ac = labelIsClub(m.away || '', s.club);
@@ -2125,7 +2128,7 @@
     if (gf == null) { delete m.manual; if (m.ocrHg != null) { m.hg = m.ocrHg; m.ag = m.ocrAg; } FM.save(); return; }
     gf = Math.max(0, Math.min(30, gf | 0)); ga = Math.max(0, Math.min(30, ga | 0));
     var we = m.weAreHome !== false;
-    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now() };
+    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now(), from: m.ocrHg != null ? [m.ocrHg, m.ocrAg] : null };
     m.hg = m.manual.hg; m.ag = m.manual.ag; m.scoreMin = m.minute; m.at = Date.now();
     FM.save();
   };

@@ -87,8 +87,8 @@ th{color:var(--mut);font-weight:500}
       if (sc) edit = cardHtml({ h: '✏️ Sửa tỉ số' + (sc.manual ? ' (đang dùng tỉ số sửa tay)' : ''), tone: sc.manual ? 'warn' : 'info', items: [
         'Đội bạn <button onclick="UI.score(-1,0)">−</button> <b style="font-size:1.4em">' + sc.gf + '</b> <button onclick="UI.score(1,0)">+</button>' +
         ' &nbsp;–&nbsp; <button onclick="UI.score(0,-1)">−</button> <b style="font-size:1.4em">' + sc.ga + '</b> <button onclick="UI.score(0,1)">+</button> Đối thủ',
-        sc.manual ? (sc.ocr ? '<span class="muted">App đọc được: ' + esc(sc.ocr) + '.</span> ' : '') + '<button onclick="UI.scoreClear()">Bỏ sửa, dùng tỉ số app đọc</button>'
-          : '<span class="muted">App đọc sai thì bấm + / − cho đúng; app giữ tỉ số này đến hết trận (có bàn mới thì bấm + tiếp).</span>',
+        sc.manual ? (sc.ocr ? '<span class="muted">App đọc được ' + esc(sc.ocr) + ' → đang dùng tỉ số bạn sửa; khi tỉ số trên màn đổi (có bàn mới) app tự đọc lại.</span> ' : '') + '<button onclick="UI.scoreClear()">Bỏ sửa, dùng tỉ số app đọc</button>'
+          : '<span class="muted">App tự đọc tỉ số; đọc sai thì bấm + / − cho đúng.</span>',
         sc.weKnown ? null : '<span class="muted">Chưa rõ bạn là đội nhà hay khách, app tạm coi số bên trái là đội bạn.</span>'].filter(Boolean) });
     }
     return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + edit + cards(last.cards);

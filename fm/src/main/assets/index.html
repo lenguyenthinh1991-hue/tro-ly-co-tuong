@@ -2116,7 +2116,10 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     if (home) m.home = home;
     if (away) m.away = away;
     if (hg != null) { m.ocrHg = hg; m.ocrAg = ag; }
-    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }        // score fixed by hand wins until cleared or a new match
+    // a hand-fixed score holds only while the app keeps reading the same (wrong) score it read when you fixed it;
+    // as soon as the reading changes (a goal), the app follows its own reading again
+    if (m.manual && hg != null && (m.manual.from == null || hg !== m.manual.from[0] || ag !== m.manual.from[1])) delete m.manual;
+    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }
     else if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
     var opp = s.prematch && s.prematch.opp;
     var hc = labelIsClub(m.home || '', s.club), ac = labelIsClub(m.away || '', s.club);
@@ -2561,7 +2564,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     if (gf == null) { delete m.manual; if (m.ocrHg != null) { m.hg = m.ocrHg; m.ag = m.ocrAg; } FM.save(); return; }
     gf = Math.max(0, Math.min(30, gf | 0)); ga = Math.max(0, Math.min(30, ga | 0));
     var we = m.weAreHome !== false;
-    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now() };
+    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now(), from: m.ocrHg != null ? [m.ocrHg, m.ocrAg] : null };
     m.hg = m.manual.hg; m.ag = m.manual.ag; m.scoreMin = m.minute; m.at = Date.now();
     FM.save();
   };
@@ -3561,8 +3564,8 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       if (sc) edit = cardHtml({ h: '✏️ Sửa tỉ số' + (sc.manual ? ' (đang dùng tỉ số sửa tay)' : ''), tone: sc.manual ? 'warn' : 'info', items: [
         'Đội bạn <button onclick="UI.score(-1,0)">−</button> <b style="font-size:1.4em">' + sc.gf + '</b> <button onclick="UI.score(1,0)">+</button>' +
         ' &nbsp;–&nbsp; <button onclick="UI.score(0,-1)">−</button> <b style="font-size:1.4em">' + sc.ga + '</b> <button onclick="UI.score(0,1)">+</button> Đối thủ',
-        sc.manual ? (sc.ocr ? '<span class="muted">App đọc được: ' + esc(sc.ocr) + '.</span> ' : '') + '<button onclick="UI.scoreClear()">Bỏ sửa, dùng tỉ số app đọc</button>'
-          : '<span class="muted">App đọc sai thì bấm + / − cho đúng; app giữ tỉ số này đến hết trận (có bàn mới thì bấm + tiếp).</span>',
+        sc.manual ? (sc.ocr ? '<span class="muted">App đọc được ' + esc(sc.ocr) + ' → đang dùng tỉ số bạn sửa; khi tỉ số trên màn đổi (có bàn mới) app tự đọc lại.</span> ' : '') + '<button onclick="UI.scoreClear()">Bỏ sửa, dùng tỉ số app đọc</button>'
+          : '<span class="muted">App tự đọc tỉ số; đọc sai thì bấm + / − cho đúng.</span>',
         sc.weKnown ? null : '<span class="muted">Chưa rõ bạn là đội nhà hay khách, app tạm coi số bên trái là đội bạn.</span>'].filter(Boolean) });
     }
     return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + edit + cards(last.cards);
