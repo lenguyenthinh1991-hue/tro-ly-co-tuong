@@ -1679,7 +1679,9 @@
     }
     if (home) m.home = home;
     if (away) m.away = away;
-    if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
+    if (hg != null) { m.ocrHg = hg; m.ocrAg = ag; }
+    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }        // score fixed by hand wins until cleared or a new match
+    else if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
     var opp = s.prematch && s.prematch.opp;
     var hc = labelIsClub(m.home || '', s.club), ac = labelIsClub(m.away || '', s.club);
     if (hc && !ac) m.weAreHome = true;
@@ -2117,6 +2119,22 @@
 
 
   // ---------------------------------------------------------------- squad refresh (players sold / released / new)
+  /** hand-corrected score (ours, theirs) for the current match; null clears it */
+  FM.setScore = function (gf, ga) {
+    var s = FM.load(), m = s.match = s.match || {};
+    if (gf == null) { delete m.manual; if (m.ocrHg != null) { m.hg = m.ocrHg; m.ag = m.ocrAg; } FM.save(); return; }
+    gf = Math.max(0, Math.min(30, gf | 0)); ga = Math.max(0, Math.min(30, ga | 0));
+    var we = m.weAreHome !== false;
+    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now() };
+    m.hg = m.manual.hg; m.ag = m.manual.ag; m.scoreMin = m.minute; m.at = Date.now();
+    FM.save();
+  };
+  FM.scoreState = function () {
+    var m = FM.load().match || {}; if (m.hg == null && m.minute == null) return null;
+    var we = m.weAreHome !== false;
+    return { gf: m.hg == null ? 0 : (we ? m.hg : m.ag), ga: m.ag == null ? 0 : (we ? m.ag : m.hg), manual: !!m.manual, known: m.hg != null, weKnown: m.weAreHome != null,
+      ocr: m.ocrHg != null ? (we ? m.ocrHg + '-' + m.ocrAg : m.ocrAg + '-' + m.ocrHg) : null };
+  };
   FM.rosterStart = function () { var s = FM.load(); s.roster = { at: Date.now(), seen: {} }; FM.save(); };
   FM.rosterCancel = function () { var s = FM.load(); delete s.roster; FM.save(); };
   FM.rosterState = function () {

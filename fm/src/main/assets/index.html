@@ -2115,7 +2115,9 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     }
     if (home) m.home = home;
     if (away) m.away = away;
-    if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
+    if (hg != null) { m.ocrHg = hg; m.ocrAg = ag; }
+    if (m.manual) { m.hg = m.manual.hg; m.ag = m.manual.ag; }        // score fixed by hand wins until cleared or a new match
+    else if (hg != null) { m.hg = hg; m.ag = ag; m.scoreMin = m.minute; }
     var opp = s.prematch && s.prematch.opp;
     var hc = labelIsClub(m.home || '', s.club), ac = labelIsClub(m.away || '', s.club);
     if (hc && !ac) m.weAreHome = true;
@@ -2553,6 +2555,22 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
 
 
   // ---------------------------------------------------------------- squad refresh (players sold / released / new)
+  /** hand-corrected score (ours, theirs) for the current match; null clears it */
+  FM.setScore = function (gf, ga) {
+    var s = FM.load(), m = s.match = s.match || {};
+    if (gf == null) { delete m.manual; if (m.ocrHg != null) { m.hg = m.ocrHg; m.ag = m.ocrAg; } FM.save(); return; }
+    gf = Math.max(0, Math.min(30, gf | 0)); ga = Math.max(0, Math.min(30, ga | 0));
+    var we = m.weAreHome !== false;
+    m.manual = { hg: we ? gf : ga, ag: we ? ga : gf, at: Date.now() };
+    m.hg = m.manual.hg; m.ag = m.manual.ag; m.scoreMin = m.minute; m.at = Date.now();
+    FM.save();
+  };
+  FM.scoreState = function () {
+    var m = FM.load().match || {}; if (m.hg == null && m.minute == null) return null;
+    var we = m.weAreHome !== false;
+    return { gf: m.hg == null ? 0 : (we ? m.hg : m.ag), ga: m.ag == null ? 0 : (we ? m.ag : m.hg), manual: !!m.manual, known: m.hg != null, weKnown: m.weAreHome != null,
+      ocr: m.ocrHg != null ? (we ? m.ocrHg + '-' + m.ocrAg : m.ocrAg + '-' + m.ocrHg) : null };
+  };
   FM.rosterStart = function () { var s = FM.load(); s.roster = { at: Date.now(), seen: {} }; FM.save(); };
   FM.rosterCancel = function () { var s = FM.load(); delete s.roster; FM.save(); };
   FM.rosterState = function () {
@@ -3537,7 +3555,17 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       if (A && !call('hasReader')) help.unshift('⚠️ Không tải được bộ đọc chữ (ML Kit).');
       return '<h2>Hướng dẫn</h2>' + cardHtml({ h: 'Cách dùng', tone: 'info', items: help });
     }
-    return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + cards(last.cards);
+    var edit = '';
+    if (/^(match|subs)$/.test(last.id)) {
+      var sc = FM.scoreState();
+      if (sc) edit = cardHtml({ h: '✏️ Sửa tỉ số' + (sc.manual ? ' (đang dùng tỉ số sửa tay)' : ''), tone: sc.manual ? 'warn' : 'info', items: [
+        'Đội bạn <button onclick="UI.score(-1,0)">−</button> <b style="font-size:1.4em">' + sc.gf + '</b> <button onclick="UI.score(1,0)">+</button>' +
+        ' &nbsp;–&nbsp; <button onclick="UI.score(0,-1)">−</button> <b style="font-size:1.4em">' + sc.ga + '</b> <button onclick="UI.score(0,1)">+</button> Đối thủ',
+        sc.manual ? (sc.ocr ? '<span class="muted">App đọc được: ' + esc(sc.ocr) + '.</span> ' : '') + '<button onclick="UI.scoreClear()">Bỏ sửa, dùng tỉ số app đọc</button>'
+          : '<span class="muted">App đọc sai thì bấm + / − cho đúng; app giữ tỉ số này đến hết trận (có bàn mới thì bấm + tiếp).</span>',
+        sc.weKnown ? null : '<span class="muted">Chưa rõ bạn là đội nhà hay khách, app tạm coi số bên trái là đội bạn.</span>'].filter(Boolean) });
+    }
+    return '<h2>' + esc(last.title || '') + '</h2><div class="st">Màn hình: ' + esc(last.screen || last.id) + '</div><br>' + edit + cards(last.cards);
   };
   V.tactic = function () {
     var s = FM.load();
@@ -3656,6 +3684,11 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       var p = FM.load().players[k]; if (!p) return;
       last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
     },
+    score: function (dg, da) {
+      var sc = FM.scoreState() || { gf: 0, ga: 0 };
+      FM.setScore(sc.gf + dg, sc.ga + da); reanalyze();
+    },
+    scoreClear: function () { FM.setScore(null); reanalyze(); },
     rosterStart: function () { FM.rosterStart(); render(); call('toast', 'Mở Club Squad, lướt danh sách và bấm 📷 từng trang'); call('collapse'); },
     rosterCancel: function () { FM.rosterCancel(); render(); },
     rosterDone: function () { var gone = FM.rosterFinish(); render(); call('toast', gone == null ? 'Cần thấy ít nhất 11 cầu thủ' : 'Đã cập nhật đội' + (gone.length ? ', bỏ ' + gone.length + ' người' : '')); },
@@ -3675,7 +3708,8 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   };
 
   var ctx = { sample: function (rects) { var r = call('sample', JSON.stringify(rects)); try { return r ? JSON.parse(r) : null; } catch (e) { return null; } } };
-  var lastSig = '';
+  var lastSig = '', lastOcr = null;
+  function reanalyze() { if (lastOcr) { var r = FM.analyze(lastOcr, ctx); if (r.id !== 'unknown') last = r; } render(); }
   // what a read added to memory: players, attributes, matches
   function memCount() {
     var s = FM.load(), n = { pl: 0, ours: 0, at: 0, res: (s.results || []).length };
@@ -3694,6 +3728,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     busy = false;
     if (!json) { if (!auto) { last = { id: 'none', title: 'Không đọc được', cards: [{ h: 'Lỗi đọc chữ', tone: 'bad', items: ['Thử lại sau vài giây.'] }] }; tab = 'screen'; render(); } else renderButtons(); return; }
     var o = typeof json === 'string' ? JSON.parse(json) : json;
+    lastOcr = o;
     var before = memCount();
     var r = FM.analyze(o, ctx);
     var learned = memDiff(before, memCount());
