@@ -1637,14 +1637,28 @@
     var tmR = tm ? tm.b[2] : 0.05;
     var zone = top.filter(function (w) { return w !== tm && w.cx > tmR && w.cx < 0.47; });
     var hg = null, ag = null, mid = null;
-    var digs = zone.filter(function (w) { return /^\d{1,2}$/.test(w.t.trim()); }).sort(function (a, b) { return a.cx - b.cx; });
+    // a digit token, tolerating stray marks from styled scoreboards ("1/", "-1"); "+2" is added time, not a score
+    var dnum = function (w) { var t = w.t.trim(); if (/^\+/.test(t) || t.length > 3) return null; var c = t.replace(/[^0-9]/g, ''); return /^\d{1,2}$/.test(c) && /^[^A-Za-z]*$/.test(t) ? int(c) : null; };
+    var digs = zone.filter(function (w) { return dnum(w) != null; }).sort(function (a, b) { return a.cx - b.cx; });
+    var alpha = zone.filter(function (w) { return /[A-Za-zÀ-ÿ]{3,}/.test(w.t); }).sort(function (a, b) { return a.cx - b.cx; });
     var pair = zone.filter(function (w) { return /^\d{1,2}\s*[-–:]\s*\d{1,2}$|^\d{1,2}\s+\d{1,2}$/.test(w.t.trim()); })[0];
     if (pair) { var pn = pair.t.match(/\d+/g); hg = int(pn[0]); ag = int(pn[1]); mid = pair.cx; }
-    else if (digs.length >= 2) {
-      var bi = 0, bg = 9;
-      for (var i = 0; i + 1 < digs.length; i++) { var g = digs[i + 1].cx - digs[i].cx; if (g < bg) { bg = g; bi = i; } }
-      hg = int(digs[bi].t); ag = int(digs[bi + 1].t); mid = (digs[bi].cx + digs[bi + 1].cx) / 2;
-    } else if (digs.length === 1 && digs[0].t.trim().length === 2) { var dd = digs[0].t.trim(); hg = int(dd[0]); ag = int(dd[1]); mid = digs[0].cx; }
+    else {
+      // the score is the digit right after the home label and the digit right before the away label;
+      // anything in between (a competition logo misread as a digit) is ignored
+      var L = alpha[0], Rr = alpha.length > 1 ? alpha[alpha.length - 1] : null;
+      var inner = digs.filter(function (w) { return (!L || w.cx > L.cx) && (!Rr || w.cx < Rr.cx); });
+      if (L && Rr && L !== Rr && inner.length >= 2) { var a1 = inner[0], a2 = inner[inner.length - 1]; hg = dnum(a1); ag = dnum(a2); mid = (a1.cx + a2.cx) / 2; }
+      else if (digs.length >= 2) {
+        var d1 = digs[0], d2 = digs[digs.length - 1];   // outer two: a logo between them is not a score
+        hg = dnum(d1); ag = dnum(d2); mid = (d1.cx + d2.cx) / 2;
+      } else if (digs.length === 1 && digs[0].t.trim().length === 2 && /^\d\d$/.test(digs[0].t.trim())) { var dd = digs[0].t.trim(); hg = int(dd[0]); ag = int(dd[1]); mid = digs[0].cx; }
+      else if (!digs.length) {
+        // "1@1" / "131": both scores glued to a logo read as one token
+        var gl = zone.filter(function (w) { return /^\d[^A-Za-z0-9]?\d?[^A-Za-z0-9]?\d$/.test(w.t.trim()) && w.t.trim().length === 3; })[0];
+        if (gl) { var gt = gl.t.trim(); hg = int(gt[0]); ag = int(gt[2]); mid = gl.cx; }
+      }
+    }
     if (mid == null) mid = (tmR + 0.47) / 2;
     var label = function (side) {
       return zone.filter(function (w) { return (side ? w.cx > mid : w.cx < mid) && /[A-Za-zÀ-ÿ]{3,}/.test(w.t); })
