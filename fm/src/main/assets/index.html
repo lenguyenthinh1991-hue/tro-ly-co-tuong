@@ -2777,22 +2777,64 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     for (j = 1; j <= M; j++) if (p[j] && j - 1 < m && V[p[j] - 1][j - 1] != null) asg[p[j] - 1] = j - 1;
     return asg;
   }
+  var ROLE_BONUS = 2;
   function bestXI(fname, opts) {
     opts = opts || {};
     var slots = (opts.slots || FORMATIONS[fname]).map(function (s, i) { return Object.assign({ i: i }, s, opts.roleOverride && opts.roleOverride[i] ? { roles: opts.roleOverride[i] } : {}); });
     var ps = opts.pool || pool();
     var val = slots.map(function (sl) { return ps.map(function (p) { return slotValue(p, sl); }); });
-    // exact best assignment (Hungarian algorithm): maximises the total over all 11 slots at once
-    var asg = assignMax(val.map(function (row) { return row.map(function (c) { return c ? c.v : null; }); }), ps.length);
+    // role priority: in each position, the k players with the best key attributes for the role (k = slots there)
+    // get a strong bonus, so e.g. the two centre-backs are the two best Central Defenders of the squad
+    var bonus = slots.map(function () { return ps.map(function () { return 0; }); });
+    var byArea = {};
+    slots.forEach(function (sl, i) { (byArea[sl.area] = byArea[sl.area] || []).push(i); });
+    Object.keys(byArea).forEach(function (area) {
+      var idx = byArea[area], k = idx.length;
+      idx.forEach(function (i) {
+        var cand = ps.map(function (p, j) { return { j: j, c: val[i][j] }; })
+          .filter(function (x) { return x.c && !x.c.approx && x.c.areaPen === 0; })
+          .sort(function (a, b) { return (b.c.raw - (b.c.miss || 0) * 0.8) - (a.c.raw - (a.c.miss || 0) * 0.8); });
+        cand.slice(0, k).forEach(function (x) { bonus[i][x.j] = ROLE_BONUS; });
+      });
+    });
+    // exact best assignment (Hungarian algorithm) over all 11 slots at once
+    var asg = assignMax(val.map(function (row, i) { return row.map(function (c, j) { return c ? c.v + bonus[i][j] : null; }); }), ps.length);
     var xi = slots.map(function (sl, i) {
       var j = asg[i];
       return { slot: sl, p: j >= 0 ? ps[j] : null, val: j >= 0 ? val[i][j] : null };
     });
     diversify(xi);
+    roleBest(xi, ps);
     var total = xi.reduce(function (s, x) { return s + (x.val ? x.val.v : -20); }, 0);
     var approxN = xi.filter(function (x) { return x.val && x.val.approx; }).length;
     var bench = benchFor(xi, ps);
     return { name: fname, pool: ps, xi: xi, total: total, avg: total / xi.length, approx: approxN, bench: bench, missing: xi.filter(function (x) { return !x.p; }).length };
+  }
+  /** final check by the role actually shown: nobody on the bench who plays that position naturally
+   *  may have better key attributes for it than the starter (e.g. both Central Defenders = best two of the squad) */
+  function roleBest(xi, ps) {
+    var adj = function (p, r) { var sc = FM.roleScore(p.attrs || {}, r); if (sc == null) return null; return sc - r.attrs.filter(function (k) { return (p.attrs || {})[k] == null; }).length * 0.8; };
+    for (var it = 0; it < 4; it++) {
+      var changed = false;
+      xi.forEach(function (x) {
+        if (!x.p || !x.val || x.val.approx) return;
+        var r = x.val.role, mine = adj(x.p, r);
+        if (mine == null) return;
+        var best = null;
+        ps.forEach(function (q) {
+          if (xi.some(function (y) { return y.p === q; }) || !avail(q).ok || isKeeper(q) !== (x.slot.area === 'GK') || fitArea(q, x.slot.area) !== 0) return;
+          var a = adj(q, r);
+          if (a != null && a > mine + 0.01 && (!best || a > best.a)) best = { q: q, a: a };
+        });
+        if (best) {
+          var nv = slotValue(best.q, x.slot);
+          if (!nv) return;
+          nv.role = r; nv.raw = FM.roleScore(best.q.attrs, r); nv.miss = r.attrs.filter(function (k) { return best.q.attrs[k] == null; }).length;
+          x.p = best.q; x.val = nv; changed = true;
+        }
+      });
+      if (!changed) break;
+    }
   }
   // avoid identical roles on paired positions when an alternative is almost as good
   function diversify(xi) {
