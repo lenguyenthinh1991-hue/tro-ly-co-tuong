@@ -428,6 +428,12 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
             main.post(BubbleService.this::collapse);
         }
 
+        /** Short label beside the collapsed bubble ("Đã đọc: …"), hidden after a few seconds. */
+        @JavascriptInterface
+        public void showNote(String msg) {
+            main.post(() -> showNoteNow(msg));
+        }
+
         /** Native toast, visible even when the panel is collapsed to the bubble. */
         @JavascriptInterface
         public void toast(String msg) {
@@ -607,6 +613,45 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         }
     }
 
+    // ---------------- Note beside the bubble ----------------
+    private TextView note;
+    private WindowManager.LayoutParams noteLp;
+    private final Runnable hideNote = () -> safeRemove(note);
+
+    private void showNoteNow(String msg) {
+        if (msg == null || msg.isEmpty() || expanded || bubble == null || !bubble.isAttachedToWindow()) return;
+        if (note == null) {
+            note = new TextView(this);
+            note.setTextColor(Color.WHITE);
+            note.setTextSize(13);
+            note.setMaxLines(2);
+            note.setPadding(dp(10), dp(6), dp(10), dp(6));
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(14));
+            g.setColor(Color.parseColor("#E6143D2A"));
+            note.setBackground(g);
+            note.setElevation(dp(6));
+            note.setOnClickListener(v -> { safeRemove(note); expand(); });
+            noteLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            noteLp.gravity = Gravity.TOP | Gravity.START;
+        }
+        note.setText(msg);
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int maxW = Math.min(dp(260), dm.widthPixels / 2);
+        note.setMaxWidth(maxW);
+        note.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
+        int bw = bubble.getWidth() > 0 ? bubble.getWidth() : dp(58);
+        boolean bubbleRight = bubbleLp.x + bw / 2 > dm.widthPixels / 2;
+        noteLp.x = bubbleRight ? bubbleLp.x - note.getMeasuredWidth() - dp(6) : bubbleLp.x + bw + dp(6);
+        noteLp.y = bubbleLp.y + (bw - note.getMeasuredHeight()) / 2;
+        placeOverlay(note, noteLp, true);
+        main.removeCallbacks(hideNote);
+        main.postDelayed(hideNote, 4500);
+    }
+
     // ---------------- Bubble ----------------
     private void applyBubbleText(String t) {
         if (bubble == null) return;
@@ -671,6 +716,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
                         if (dragging) {
                             safeRemove(goBtn);
                             safeRemove(autoBtn);
+                            safeRemove(note);
                             bubbleLp.x = startX + (int) dx;
                             bubbleLp.y = Math.max(0, startY + (int) dy);
                             safeUpdate(bubble, bubbleLp);
@@ -829,6 +875,7 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
     private void expand() {
         if (expanded) return;
         expanded = true;
+        safeRemove(note);
         safeRemove(bubble);
         safeRemove(goBtn);
         safeRemove(autoBtn);
@@ -884,6 +931,8 @@ public class BubbleService extends Service implements ScreenWatcher.Listener {
         safeRemove(bubble);
         safeRemove(goBtn);
         safeRemove(autoBtn);
+        main.removeCallbacks(hideNote);
+        safeRemove(note);
         safeRemove(panel);
         if (web != null) web.destroy();
         super.onDestroy();

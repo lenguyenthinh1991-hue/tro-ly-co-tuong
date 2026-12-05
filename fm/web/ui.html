@@ -206,11 +206,34 @@ th{color:var(--mut);font-weight:500}
 
   var ctx = { sample: function (rects) { var r = call('sample', JSON.stringify(rects)); try { return r ? JSON.parse(r) : null; } catch (e) { return null; } } };
   var lastSig = '';
+  // what a read added to memory: players, attributes, matches
+  function memCount() {
+    var s = FM.load(), n = { pl: 0, ours: 0, at: 0, res: (s.results || []).length };
+    Object.keys(s.players || {}).forEach(function (k) { var p = s.players[k]; n.pl++; if (p.ours) n.ours++; n.at += Object.keys(p.attrs || {}).length; });
+    return n;
+  }
+  function memDiff(a, b) {
+    var out = [];
+    if (b.ours > a.ours) out.push('+' + (b.ours - a.ours) + ' cầu thủ đội bạn');
+    else if (b.pl > a.pl) out.push('+' + (b.pl - a.pl) + ' cầu thủ');
+    if (b.at > a.at) out.push('+' + (b.at - a.at) + ' chỉ số');
+    if (b.res > a.res) out.push('+1 trận');
+    return out.join(', ');
+  }
   window.onOcr = function (json, auto) {
     busy = false;
     if (!json) { if (!auto) { last = { id: 'none', title: 'Không đọc được', cards: [{ h: 'Lỗi đọc chữ', tone: 'bad', items: ['Thử lại sau vài giây.'] }] }; tab = 'screen'; render(); } else renderButtons(); return; }
     var o = typeof json === 'string' ? JSON.parse(json) : json;
+    var before = memCount();
     var r = FM.analyze(o, ctx);
+    var learned = memDiff(before, memCount());
+    if (r.id === 'unknown' || r.id === 'none') { if (!auto) call('showNote', '⚠️ Chưa nhận ra màn này'); }
+    else {
+      var sn = r.screen || '', tt = r.title || '';
+      var same = tt && sn && tt.toLowerCase().indexOf(sn.toLowerCase().split(' ').slice(0, 2).join(' ')) === 0;
+      var what = same ? tt : sn + (tt && tt !== sn && tt.length < 40 ? ': ' + tt : '');
+      call('showNote', '✅ Đã đọc ' + what + (learned ? ' · ' + learned : ''));
+    }
     if (auto) {
       if (r.id === 'unknown' || r.id === 'none') return;
       var sig = r.id + '|' + r.cards.map(function (c) { return c.h; }).join('|');
