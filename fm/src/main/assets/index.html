@@ -462,22 +462,39 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     var a = norm(name), c = norm(s.club);
     return a === c || a.indexOf(c) === 0 || c.indexOf(a) === 0 || a.split(' ')[0] === c.split(' ')[0];
   }
-  function setClub(name) {
-    if (!name) return false;
-    name = name.replace(/[^A-Za-zÀ-ÿ'&.\- ]/g, '').trim();
-    if (name.length < 3 || /hub|report|squad|centre|tactic|finance|set pieces/i.test(name)) return false;
-    var s = FM.load();
-    if (!s.club) { s.club = name; return false; }
-    if (sameClub(s.club, name)) return false;
-    // a different club in our own screens → new save / new job: hide the old club's data
+  var CLUB_FIELDS = ['team', 'medical', 'finance', 'prematch', 'match', 'plan', 'spTakers', 'tactic', 'targets', 'results'];
+  function blankField(k) { return k === 'medical' ? { injuries: {}, risk: {}, updated: 0 } : k === 'tactic' ? { our: {}, opp: {} } : k === 'results' ? [] : k === 'plan' ? null : {}; }
+  function stashClub(s) {
+    if (!s.club) return;
+    s.saves = s.saves || {};
+    var st = { ours: Object.keys(s.players).filter(function (k) { return s.players[k].ours; }), at: Date.now() };
+    CLUB_FIELDS.forEach(function (k) { st[k] = s[k]; });
+    s.saves[s.club] = st;
+  }
+  function switchClub(s, name) {
     var old = s.club;
-    s.club = name;
-    Object.keys(s.players).forEach(function (k) { var p = s.players[k]; if (p.ours && !(p.club && sameClub(p.club, name))) { p.ours = false; p.oldClub = old; } });
-    s.team = {}; s.medical = { injuries: {}, risk: {}, updated: 0 }; s.finance = {}; s.prematch = {}; s.match = {}; s.plan = null; s.spTakers = {}; s.tactic = { our: {}, opp: {} };
-    addLog(s, 'Chuyển CLB: ' + old + ' → ' + name);
-    s.clubChanged = { from: old, to: name, at: Date.now() };
+    stashClub(s);
+    Object.keys(s.players).forEach(function (k) { s.players[k].ours = false; });
+    var key = s.saves && Object.keys(s.saves).filter(function (c) { return sameClub(c, name); })[0];
+    var st = key ? s.saves[key] : null;
+    CLUB_FIELDS.forEach(function (k) { s[k] = st && st[k] != null ? st[k] : blankField(k); });
+    if (st) st.ours.forEach(function (k) { if (s.players[k]) s.players[k].ours = true; });
+    s.club = key || name;
+    if (old) { addLog(s, 'Chuyển CLB: ' + old + ' → ' + s.club + (st ? ' (khôi phục dữ liệu cũ)' : ' (CLB mới)')); s.clubChanged = { from: old, to: s.club, restored: !!st, at: Date.now() }; }
+  }
+  /** strong screens (finances, medical, post-match, talk, pre-match) belong to the manager's own club; weak ones (squad, team report) may show any club. Returns 'other' when a weak screen shows a different club. */
+  function setClub(name, weak) {
+    if (!name) return false;
+    name = name.replace(/[^A-Za-zÀ-ÿ'&.\- ]/g, '').replace(/\s+/g, ' ').trim();
+    if (name.length < 3 || /hub|report|squad|centre|tactic|finance|set pieces|talking/i.test(name)) return false;
+    var s = FM.load();
+    if (!s.club) { switchClub(s, name); return false; }
+    if (sameClub(s.club, name)) return false;
+    if (weak) return 'other';
+    switchClub(s, name);
     return true;
   }
+  FM.forgetClub = function () { var s = FM.load(); stashClub(s); Object.keys(s.players).forEach(function (k) { s.players[k].ours = false; }); CLUB_FIELDS.forEach(function (k) { s[k] = blankField(k); }); addLog(s, 'Bỏ CLB ' + s.club + ', chờ nhận CLB mới'); s.club = null; FM.save(); };
   function sameClub(a, b) {
     var x = norm(a).replace(/[^a-z ]/g, '').trim(), y = norm(b).replace(/[^a-z ]/g, '').trim();
     if (!x || !y) return false;
@@ -1274,7 +1291,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
           }
         }
       }
-      if (changed) head.push('🔁 Nhận ra CLB mới: ' + b(s.club) + '. Dữ liệu CLB cũ đã được ẩn; hãy đọc lại đội hình (Tactics → Formation) và Set Pieces → Takers.');
+
       if (head.length) cards.push(card('Kết quả', 'info', head));
       var tips = [];
       neg.forEach(function (n) { NEG_TIPS.forEach(function (t) { if (t[0].test(n) && tips.indexOf(t[1]) < 0) tips.push(t[1]); }); });
@@ -1289,7 +1306,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       if (talk.length) cards.push(card('Cầu thủ đáng chú ý', 'info', talk));
       // rotation: same approach results trending down
       var r = (s.results || []).slice(-4);
-      if (r.length >= 4 && r.filter(function (x) { return x.gf <= x.ga; }).length >= 3) cards.push(card('Đổi kiểu đá?', 'warn', ['3/4 trận gần nhất không thắng → đối thủ có thể đã quen lối chơi. Thử ô D hoặc E (tab Chiến thuật) làm kiểu đá chính vài trận.']));
+      if (r.length >= 4 && r.filter(function (x) { return x.gf <= x.ga; }).length >= 3) cards.push(card('Đổi kiểu đá?', 'warn', ['3/4 trận gần nhất không thắng → đối thủ có thể đã quen lối chơi. Thử ô D (tab Chiến thuật) làm kiểu đá chính vài trận.']));
       cards.push(card('Tiếp theo', 'info', ['Bấm Continue → Hold Debrief rồi 📷 để chọn tông họp đội.']));
       return { title: 'Sau trận', cards: cards };
     }
@@ -1461,7 +1478,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     detect: function (d) { return d.has('team report'); },
     run: function (d, ctx) {
       var s = FM.load();
-      setClub(headerClub(d));
+      if (setClub(headerClub(d), true) === 'other') return { title: 'Báo cáo đội khác', cards: [card('Team Report của ' + esc(headerClub(d) || 'đội khác'), 'info', ['Không phải đội bạn (' + esc(s.club) + ') nên app không ghi nhớ. Nếu bạn đã đổi CLB: mở Club Finances rồi bấm 📷.'])] };
       var t = s.team;
       var title = headerTitle(d);
       var cards = [];
@@ -1532,7 +1549,8 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     detect: function (d) { return d.has('club squad'); },
     run: function (d, ctx) {
       var s = FM.load();
-      setClub(headerClub(d));
+      var otherClub = setClub(headerClub(d), true) === 'other';
+      var shownClub = headerClub(d);
       var hName = d.findWords('Name')[0], hPos = d.findWords('Pos')[0], hAv = d.findWords('Av R')[0] || d.findWords('AvR')[0], hVal = d.findWords('Value')[0];
       var got = 0;
       if (hName && hPos) {
@@ -1545,8 +1563,8 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
           var val = hVal ? row.filter(function (o) { return /€/.test(o.t) && o.cx > hVal.b[0] - 0.05; }).map(function (o) { return money(o.t); })[0] : null;
           var pk = row.filter(function (o) { return o.b[2] < hName.b[0] + 0.005 && /^(GK|D[LRC]|WB[LR]|DMC?|M[LRC]|AM[LRC]|F[LRC]|ST|S\d)$/.test(o.t.trim()); }).map(function (o) { return o.t.trim(); })[0];
           var p = FM.player(nm, true);
-          p.ours = true;
-          p.club = s.club || p.club;
+          p.ours = !otherClub;
+          p.club = otherClub ? shownClub : (s.club || p.club);
           if (pos) { p.pos = pos; p.areas = posAreas(pos); }
           if (av != null) p.avr = av;
           if (val != null) p.value = val;
@@ -1556,6 +1574,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
         });
       }
       FM.save();
+      if (otherClub) return { title: 'Đội ' + (shownClub || 'khác'), cards: [card('Đây là đội ' + esc(shownClub || '?') + ', không phải đội bạn (' + esc(s.club) + ')', 'info', ['App ghi nhớ ' + got + ' cầu thủ này như cầu thủ đội khác (dùng khi tìm người, trao đổi).', 'Nếu bạn vừa bắt đầu save mới với ' + esc(shownClub || '') + ': mở Club Finances hoặc Medical Centre rồi bấm 📷, app sẽ tự chuyển sang CLB mới. Hoặc vào tab Dữ liệu → "Đổi CLB".'])] };
       var cards = [card('Đã ghi nhớ ' + got + ' cầu thủ', 'info', ['Kéo danh sách xuống và bấm 📷 tiếp để app nhớ cả đội. Mở hồ sơ từng người để app có chỉ số tính điểm vai trò.'])];
       cards.push(squadCoverageCard());
       return { title: 'Danh sách đội', cards: cards };
@@ -1736,8 +1755,8 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
         try {
           var res = FM.analyzeTeam();
           if (res.plans) {
-            var E = res.plans[4], A = res.plans[0];
-            cards.push(card('Ô E cho trận này: ' + E.title.replace('Dị: ', ''), 'good', ['<i>' + esc(E.why || '') + '</i>', 'Sơ đồ ' + b(E.xi.name) + ' · Clean Slate. Chi tiết từng mục ở tab Chiến thuật → Ô E.', 'Ô A (đá chính): ' + esc(A.style) + ' ' + esc(A.xi.name) + ' — đã chỉnh theo điểm yếu đối thủ.']));
+            var E = res.plans[3], A = res.plans[0];
+            cards.push(card('Ô D cho trận này: ' + E.title.replace('Phá thế: ', ''), 'good', ['<i>' + esc(E.why || '') + '</i>', 'Sơ đồ ' + b(E.xi.name) + ' · Clean Slate. Chi tiết từng mục ở tab Chiến thuật → Ô D. Lưu đè vào ô 4 trước trận.', 'Ô A (đá chính): ' + esc(A.style) + ' ' + esc(A.xi.name) + ' — đã chỉnh theo điểm yếu đối thủ.']));
           }
         } catch (e) {}
       }
@@ -2211,8 +2230,10 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
         var r = sc.run(d, ctx || {});
         r.id = sc.id; r.screen = sc.vi;
         var s0 = FM.load();
-        if (s0.clubChanged && Date.now() - s0.clubChanged.at < 15000 && sc.id !== 'postmatch') {
-          r.cards.unshift(card('🔁 CLB mới: ' + s0.clubChanged.to, 'warn', ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' thay vì ' + esc(s0.clubChanged.from) + '. Dữ liệu CLB cũ đã được ẩn.', 'Đọc lại: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.']));
+        if (s0.clubChanged && Date.now() - s0.clubChanged.at < 15000 ) {
+          r.cards.unshift(card('🔁 Đã chuyển sang ' + s0.clubChanged.to, 'warn', s0.clubChanged.restored ?
+            ['Bạn quay lại save ' + esc(s0.clubChanged.to) + ' → app khôi phục dữ liệu đã lưu của đội này. Dữ liệu ' + esc(s0.clubChanged.from) + ' vẫn được giữ riêng.'] :
+            ['App thấy bạn đang dẫn ' + esc(s0.clubChanged.to) + ' (trước đó: ' + esc(s0.clubChanged.from) + '). Dữ liệu đội cũ được cất riêng, quay lại save cũ sẽ tự khôi phục.', 'Đọc lại cho đội mới: Tactics → Formation (danh sách cầu thủ), Set Pieces → Takers, Club Finances, Medical Centre.', 'Nhận nhầm? Vào tab Dữ liệu → "Đổi CLB".']));
           s0.clubChanged = null; FM.save();
         }
         var s = FM.load(); addLog(s, sc.vi + (r.title ? ': ' + r.title : '')); FM.save();
@@ -2236,7 +2257,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   });
 })(FM);
 
-/* Trợ lý FM26 — đội hình tối ưu, chọn phong cách / Clean Slate, 5 ô chiến thuật, set piece, phát hiện bị bắt bài. */
+/* Trợ lý FM26 — đội hình tối ưu, chọn phong cách / Clean Slate, 4 ô chiến thuật, set piece, phát hiện bị bắt bài. */
 (function (FM) {
   'use strict';
   var norm = FM.norm, esc = FM.esc, card = FM.card, num = FM.num, int = FM.int;
@@ -2585,21 +2606,23 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
     var A = { slot: 'A', title: 'Đá chính', style: res.cleanSlate ? 'Clean Slate' : top.style, xi: aForm, set: settingsFor(aKind, profile(aForm.xi), opp), kind: aKind };
     var bForm = ['5-4-1', '5-3-2', '4-1-4-1'].map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
     var B = { slot: 'B', title: 'Giữ kết quả', style: (styleFit('Low Block', cache) || {}).fit >= (styleFit('Catenaccio', cache) || {}).fit ? 'Low Block' : 'Catenaccio', xi: bForm, set: settingsFor('B', profile(bForm.xi)) };
+    res.plans_aForm = aForm.name;
     var cForm = ['4-1-2-1-2', '4-4-2', '3-4-1-2', '4-2-3-1'].map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
     var C = { slot: 'C', title: 'Đuổi tỉ số', style: 'Clean Slate', xi: cForm, set: settingsFor('C', profile(cForm.xi)) };
     var dKind = aKind === 'counter' ? 'possession' : 'counter';
     var dCands = dKind === 'counter' ? ['4-4-2', '4-2-3-1', '5-3-2', '4-4-1-1'] : ['4-3-3', '4-2-3-1', '4-1-4-1'];
     dCands = dCands.filter(function (n) { return n !== aForm.name; });
     var dForm = dCands.map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
-    var D = { slot: 'D', title: 'Ngược kiểu (khi bị bắt bài)', style: 'Clean Slate', xi: dForm, set: settingsFor(dKind, profile(dForm.xi), opp), kind: dKind };
-    var E = weirdPlan(cache, opp, res);
-    res.plans = [A, B, C, D, E];
+    var rev = { id: 'rev', title: 'Phá thế: ngược kiểu đá chính', style: 'Clean Slate', xi: dForm, set: settingsFor(dKind, profile(dForm.xi), opp), kind: dKind,
+      why: 'Đổi hẳn kiểu chơi so với ô A (' + (dKind === 'counter' ? 'lùi sâu, phản công nhanh' : 'cầm bóng, chuyền ngắn') + ') để đối thủ đang bắt bài A không theo kịp.', sc: dForm.avg - 0.2 };
+    var D = weirdPlan(cache, opp, res, aKind, rev);
+    res.plans = [A, B, C, D];
     s.plan = { at: Date.now(), slots: res.plans.map(function (p) { return { slot: p.slot, title: p.title, style: p.style, form: p.xi.name, kind: p.kind }; }) };
     FM.save();
     return res;
   }
 
-  function weirdPlan(cache, opp, res) {
+  function weirdPlan(cache, opp, res, aKind, rev) {
     var w = opp ? (opp.weaknesses || []).map(norm).join(' ') : '', st = opp ? (opp.strengths || []).map(norm).join(' ') : '';
     var oppRoles = ((FM.load().tactic || {}).opp || {}).roles || [];
     var P = res.P;
@@ -2608,7 +2631,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       var r = bestXI(form, { roleOverride: ro });
       var set = settingsFor(kind, profile(r.xi), opp);
       Object.assign(set, extra || {});
-      return { slot: 'E', title: 'Dị: ' + title, style: 'Clean Slate', xi: r, set: set, why: why, id: id, sc: r.avg };
+      return { slot: 'D', title: 'Phá thế: ' + title, style: 'Clean Slate', xi: r, set: set, why: why, id: id, sc: r.avg, kind: kind };
     }
     var f442 = FORMATIONS['4-4-2'], f433 = FORMATIONS['4-3-3'], f4141 = FORMATIONS['4-1-2-1-2'], f343 = FORMATIONS['3-4-3'];
     function idx(F, area, side) { for (var i = 0; i < F.length; i++) if (F[i].area === area && (!side || F[i].side === side)) return i; return -1; }
@@ -2648,10 +2671,16 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       var b3 = mk('b3', '3 hậu vệ biến hình', '3-4-3', 'auto', ro6, 'Hai trung vệ dạt cánh (Wide Centre Back) dâng lên hỗ trợ biên khi có bóng, khi mất bóng lùi về thành 3–5 người.', {});
       b3.sc -= 0.6; opts.push(b3);
     }
+    if (rev) { rev.slot = 'D'; opts.push(rev); }
+    // the break-glass slot must differ from the main style
+    if (aKind === 'counter') opts = opts.filter(function (o) { return o.kind !== 'counter'; });
+    opts = opts.filter(function (o) { return o.xi.name !== res.plans_aForm || o.id === 'lop' || o.id === 'f9'; });
+    // opponent-specific ideas first, then generic ones
+    opts.forEach(function (o) { if ((o.id === 'long' && /pace/.test(w)) || (o.id === 'air' && /aerial|height/.test(w)) || (o.id === 'press' && /passing|decisions|composure/.test(w))) o.sc += 1.5; });
     opts.sort(function (a, b) { return b.sc - a.sc; });
     var e = opts[0];
-    e.alts = opts.slice(1, 3).map(function (o) { return o.title.replace('Dị: ', ''); });
-    if (!opp) e.why += ' (Chưa có thông tin đối thủ — mở Pre-Match Hub và bấm 📷 để ô E nhắm đúng điểm yếu đối thủ.)';
+    e.alts = opts.slice(1, 3).map(function (o) { return o.title.replace('Phá thế: ', ''); });
+    if (!opp) e.why += ' (Chưa có thông tin đối thủ — mở Pre-Match Hub và bấm 📷 để ô D nhắm đúng điểm yếu đối thủ.)';
     return e;
   }
 
@@ -2696,13 +2725,13 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       if (pl.why) items.push('<i>' + esc(pl.why) + '</i>');
       items = items.concat(settingsLines(pl.set));
       items = items.concat(xiLines(pl.xi, pl.slot !== 'A'));
-      if (pl.alts && pl.alts.length) items.push('<span class="muted">Phương án dị khác: ' + esc(pl.alts.join(', ')) + '</span>');
+      if (pl.alts && pl.alts.length) items.push('<span class="muted">Phương án phá thế khác: ' + esc(pl.alts.join(', ')) + '</span>');
       cards.push(card('Ô ' + pl.slot + ' — ' + pl.title, pl.slot === 'A' ? 'good' : 'info', items));
     });
-    cards.push(card('Dùng 5 ô thế nào', 'info', [
-      'Lưu 5 chiến thuật vào 5 ô của game theo đúng thứ tự A–E. Trước mỗi trận chỉ cần sửa ô E (và chỉnh nhẹ A theo đối thủ).',
-      'Trong trận app sẽ báo: dẫn cuối trận → ô B; thua sau phút 60 → ô C; bị bắt bài (thế trận đảo chiều) → ô D hoặc E.',
-      'Đá cùng một kiểu quá nhiều trận mà kết quả đi xuống → đổi kiểu đá chính sang D/E vài trận.'
+    cards.push(card('Dùng 4 ô thế nào', 'info', [
+      'Ô 1 = A (đá chính), ô 2 = B (giữ kết quả), ô 3 = C (đuổi tỉ số), ô 4 = D (phá thế). A, B, C để cố định; chỉ ô 4 lưu đè trước mỗi trận theo đối thủ.',
+      'Trong trận app sẽ báo: dẫn cuối trận → ô B; thua sau phút 60 → ô C; bị bắt bài (thế trận đảo chiều) → ô D.',
+      'Ô D vừa là kiểu đá ngược với A, vừa nhắm điểm yếu đối thủ. Đá cùng một kiểu nhiều trận mà kết quả đi xuống → dùng D làm kiểu chính vài trận.'
     ]));
     return cards;
   }
@@ -2950,7 +2979,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
         if (before >= 0 && dT >= dO + 3) {
           var changed = pivot.opp && cur.opp && pivot.opp !== cur.opp;
           var slot = (s.plan && s.plan.slots) ? s.plan.slots.filter(function (x) { return x.slot === 'D'; })[0] : null;
-          items.push('🔄 ' + b('Có dấu hiệu bị bắt bài') + ': ' + span + ' phút qua đối thủ sút ' + dT + ', bạn ' + dO + ' (trước đó ' + oB + '–' + tB + ')' + (changed ? ', họ đã đổi sang ' + esc(cur.opp) : '') + '. Chuyển sang ' + b('ô D') + (slot ? ' (' + esc(slot.form) + ', ' + (slot.kind === 'counter' ? 'phản công' : 'kiểm soát bóng') + ')' : '') + ' hoặc ' + b('ô E') + '.');
+          items.push('🔄 ' + b('Có dấu hiệu bị bắt bài') + ': ' + span + ' phút qua đối thủ sút ' + dT + ', bạn ' + dO + ' (trước đó ' + oB + '–' + tB + ')' + (changed ? ', họ đã đổi sang ' + esc(cur.opp) : '') + '. Chuyển sang ' + b('ô D') + (slot ? ' (' + esc(slot.form) + ', ' + esc(slot.title.replace('Phá thế: ', '')) + ')' : '') + '.');
         }
       }
       var pB = g(pivot, 'Possession', true), pN = g(cur, 'Possession', true);
@@ -3098,8 +3127,13 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
   };
   V.data = function () {
     var s = FM.load();
-    return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
-      'CLB: ' + esc(s.club || '—'), 'Cầu thủ: ' + Object.keys(s.players).length,
+    var saves = Object.keys(s.saves || {}).filter(function (c) { return c !== s.club; });
+    return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'CLB đang quản lý: ' + esc(s.club || '(chưa biết)'), tone: s.club ? 'info' : 'warn', items: [
+      'App tự nhận CLB từ góc trên bên trái các màn của đội bạn (Club Finances, Medical Centre, Pre-Match, Post-Match, nói chuyện với cầu thủ). Bắt đầu save mới hay quay lại save cũ đều tự chuyển; dữ liệu mỗi đội được cất riêng.',
+      saves.length ? 'Đã lưu riêng: ' + saves.map(esc).join(', ') : null,
+      '<button onclick="UI.forget()">Đổi CLB (nhận nhầm / save mới)</button> <span class="muted">→ rồi mở Club Finances và bấm 📷</span>'
+    ].filter(Boolean) }) + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
+      'Cầu thủ đội bạn: ' + FM.ourPlayers().length + ' · tổng cộng: ' + Object.keys(s.players).length,
       'Vai trò đã học từ game: ' + Object.keys(s.roles || {}).length
     ] }) + '<div class="card"><h3>Nhật ký</h3><div class="log">' + (s.log || []).slice(0, 15).map(function (l) {
       return new Date(l.t).toLocaleTimeString('vi-VN') + ' — ' + esc(l.m);
@@ -3122,6 +3156,7 @@ var FM = (typeof module !== 'undefined' && module.exports) ? module.exports : (w
       var p = FM.load().players[k]; if (!p) return;
       last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
     },
+    forget: function () { FM.forgetClub(); last = null; render(); call('toast', 'Mở Club Finances và bấm 📷 để app nhận CLB'); },
     reset: function () {
       if (!UI._arm) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }
       if (Date.now() - UI._arm > 3000) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }

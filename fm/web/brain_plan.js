@@ -1,4 +1,4 @@
-/* Trợ lý FM26 — đội hình tối ưu, chọn phong cách / Clean Slate, 5 ô chiến thuật, set piece, phát hiện bị bắt bài. */
+/* Trợ lý FM26 — đội hình tối ưu, chọn phong cách / Clean Slate, 4 ô chiến thuật, set piece, phát hiện bị bắt bài. */
 (function (FM) {
   'use strict';
   var norm = FM.norm, esc = FM.esc, card = FM.card, num = FM.num, int = FM.int;
@@ -347,21 +347,23 @@
     var A = { slot: 'A', title: 'Đá chính', style: res.cleanSlate ? 'Clean Slate' : top.style, xi: aForm, set: settingsFor(aKind, profile(aForm.xi), opp), kind: aKind };
     var bForm = ['5-4-1', '5-3-2', '4-1-4-1'].map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
     var B = { slot: 'B', title: 'Giữ kết quả', style: (styleFit('Low Block', cache) || {}).fit >= (styleFit('Catenaccio', cache) || {}).fit ? 'Low Block' : 'Catenaccio', xi: bForm, set: settingsFor('B', profile(bForm.xi)) };
+    res.plans_aForm = aForm.name;
     var cForm = ['4-1-2-1-2', '4-4-2', '3-4-1-2', '4-2-3-1'].map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
     var C = { slot: 'C', title: 'Đuổi tỉ số', style: 'Clean Slate', xi: cForm, set: settingsFor('C', profile(cForm.xi)) };
     var dKind = aKind === 'counter' ? 'possession' : 'counter';
     var dCands = dKind === 'counter' ? ['4-4-2', '4-2-3-1', '5-3-2', '4-4-1-1'] : ['4-3-3', '4-2-3-1', '4-1-4-1'];
     dCands = dCands.filter(function (n) { return n !== aForm.name; });
     var dForm = dCands.map(function (n) { return cache[n]; }).sort(function (x, y) { return y.total - x.total; })[0];
-    var D = { slot: 'D', title: 'Ngược kiểu (khi bị bắt bài)', style: 'Clean Slate', xi: dForm, set: settingsFor(dKind, profile(dForm.xi), opp), kind: dKind };
-    var E = weirdPlan(cache, opp, res);
-    res.plans = [A, B, C, D, E];
+    var rev = { id: 'rev', title: 'Phá thế: ngược kiểu đá chính', style: 'Clean Slate', xi: dForm, set: settingsFor(dKind, profile(dForm.xi), opp), kind: dKind,
+      why: 'Đổi hẳn kiểu chơi so với ô A (' + (dKind === 'counter' ? 'lùi sâu, phản công nhanh' : 'cầm bóng, chuyền ngắn') + ') để đối thủ đang bắt bài A không theo kịp.', sc: dForm.avg - 0.2 };
+    var D = weirdPlan(cache, opp, res, aKind, rev);
+    res.plans = [A, B, C, D];
     s.plan = { at: Date.now(), slots: res.plans.map(function (p) { return { slot: p.slot, title: p.title, style: p.style, form: p.xi.name, kind: p.kind }; }) };
     FM.save();
     return res;
   }
 
-  function weirdPlan(cache, opp, res) {
+  function weirdPlan(cache, opp, res, aKind, rev) {
     var w = opp ? (opp.weaknesses || []).map(norm).join(' ') : '', st = opp ? (opp.strengths || []).map(norm).join(' ') : '';
     var oppRoles = ((FM.load().tactic || {}).opp || {}).roles || [];
     var P = res.P;
@@ -370,7 +372,7 @@
       var r = bestXI(form, { roleOverride: ro });
       var set = settingsFor(kind, profile(r.xi), opp);
       Object.assign(set, extra || {});
-      return { slot: 'E', title: 'Dị: ' + title, style: 'Clean Slate', xi: r, set: set, why: why, id: id, sc: r.avg };
+      return { slot: 'D', title: 'Phá thế: ' + title, style: 'Clean Slate', xi: r, set: set, why: why, id: id, sc: r.avg, kind: kind };
     }
     var f442 = FORMATIONS['4-4-2'], f433 = FORMATIONS['4-3-3'], f4141 = FORMATIONS['4-1-2-1-2'], f343 = FORMATIONS['3-4-3'];
     function idx(F, area, side) { for (var i = 0; i < F.length; i++) if (F[i].area === area && (!side || F[i].side === side)) return i; return -1; }
@@ -410,10 +412,16 @@
       var b3 = mk('b3', '3 hậu vệ biến hình', '3-4-3', 'auto', ro6, 'Hai trung vệ dạt cánh (Wide Centre Back) dâng lên hỗ trợ biên khi có bóng, khi mất bóng lùi về thành 3–5 người.', {});
       b3.sc -= 0.6; opts.push(b3);
     }
+    if (rev) { rev.slot = 'D'; opts.push(rev); }
+    // the break-glass slot must differ from the main style
+    if (aKind === 'counter') opts = opts.filter(function (o) { return o.kind !== 'counter'; });
+    opts = opts.filter(function (o) { return o.xi.name !== res.plans_aForm || o.id === 'lop' || o.id === 'f9'; });
+    // opponent-specific ideas first, then generic ones
+    opts.forEach(function (o) { if ((o.id === 'long' && /pace/.test(w)) || (o.id === 'air' && /aerial|height/.test(w)) || (o.id === 'press' && /passing|decisions|composure/.test(w))) o.sc += 1.5; });
     opts.sort(function (a, b) { return b.sc - a.sc; });
     var e = opts[0];
-    e.alts = opts.slice(1, 3).map(function (o) { return o.title.replace('Dị: ', ''); });
-    if (!opp) e.why += ' (Chưa có thông tin đối thủ — mở Pre-Match Hub và bấm 📷 để ô E nhắm đúng điểm yếu đối thủ.)';
+    e.alts = opts.slice(1, 3).map(function (o) { return o.title.replace('Phá thế: ', ''); });
+    if (!opp) e.why += ' (Chưa có thông tin đối thủ — mở Pre-Match Hub và bấm 📷 để ô D nhắm đúng điểm yếu đối thủ.)';
     return e;
   }
 
@@ -458,13 +466,13 @@
       if (pl.why) items.push('<i>' + esc(pl.why) + '</i>');
       items = items.concat(settingsLines(pl.set));
       items = items.concat(xiLines(pl.xi, pl.slot !== 'A'));
-      if (pl.alts && pl.alts.length) items.push('<span class="muted">Phương án dị khác: ' + esc(pl.alts.join(', ')) + '</span>');
+      if (pl.alts && pl.alts.length) items.push('<span class="muted">Phương án phá thế khác: ' + esc(pl.alts.join(', ')) + '</span>');
       cards.push(card('Ô ' + pl.slot + ' — ' + pl.title, pl.slot === 'A' ? 'good' : 'info', items));
     });
-    cards.push(card('Dùng 5 ô thế nào', 'info', [
-      'Lưu 5 chiến thuật vào 5 ô của game theo đúng thứ tự A–E. Trước mỗi trận chỉ cần sửa ô E (và chỉnh nhẹ A theo đối thủ).',
-      'Trong trận app sẽ báo: dẫn cuối trận → ô B; thua sau phút 60 → ô C; bị bắt bài (thế trận đảo chiều) → ô D hoặc E.',
-      'Đá cùng một kiểu quá nhiều trận mà kết quả đi xuống → đổi kiểu đá chính sang D/E vài trận.'
+    cards.push(card('Dùng 4 ô thế nào', 'info', [
+      'Ô 1 = A (đá chính), ô 2 = B (giữ kết quả), ô 3 = C (đuổi tỉ số), ô 4 = D (phá thế). A, B, C để cố định; chỉ ô 4 lưu đè trước mỗi trận theo đối thủ.',
+      'Trong trận app sẽ báo: dẫn cuối trận → ô B; thua sau phút 60 → ô C; bị bắt bài (thế trận đảo chiều) → ô D.',
+      'Ô D vừa là kiểu đá ngược với A, vừa nhắm điểm yếu đối thủ. Đá cùng một kiểu nhiều trận mà kết quả đi xuống → dùng D làm kiểu chính vài trận.'
     ]));
     return cards;
   }
@@ -712,7 +720,7 @@
         if (before >= 0 && dT >= dO + 3) {
           var changed = pivot.opp && cur.opp && pivot.opp !== cur.opp;
           var slot = (s.plan && s.plan.slots) ? s.plan.slots.filter(function (x) { return x.slot === 'D'; })[0] : null;
-          items.push('🔄 ' + b('Có dấu hiệu bị bắt bài') + ': ' + span + ' phút qua đối thủ sút ' + dT + ', bạn ' + dO + ' (trước đó ' + oB + '–' + tB + ')' + (changed ? ', họ đã đổi sang ' + esc(cur.opp) : '') + '. Chuyển sang ' + b('ô D') + (slot ? ' (' + esc(slot.form) + ', ' + (slot.kind === 'counter' ? 'phản công' : 'kiểm soát bóng') + ')' : '') + ' hoặc ' + b('ô E') + '.');
+          items.push('🔄 ' + b('Có dấu hiệu bị bắt bài') + ': ' + span + ' phút qua đối thủ sút ' + dT + ', bạn ' + dO + ' (trước đó ' + oB + '–' + tB + ')' + (changed ? ', họ đã đổi sang ' + esc(cur.opp) : '') + '. Chuyển sang ' + b('ô D') + (slot ? ' (' + esc(slot.form) + ', ' + esc(slot.title.replace('Phá thế: ', '')) + ')' : '') + '.');
         }
       }
       var pB = g(pivot, 'Possession', true), pN = g(cur, 'Possession', true);

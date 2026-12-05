@@ -150,8 +150,13 @@ th{color:var(--mut);font-weight:500}
   };
   V.data = function () {
     var s = FM.load();
-    return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
-      'CLB: ' + esc(s.club || '—'), 'Cầu thủ: ' + Object.keys(s.players).length,
+    var saves = Object.keys(s.saves || {}).filter(function (c) { return c !== s.club; });
+    return '<h2>Dữ liệu</h2>' + cardHtml({ h: 'CLB đang quản lý: ' + esc(s.club || '(chưa biết)'), tone: s.club ? 'info' : 'warn', items: [
+      'App tự nhận CLB từ góc trên bên trái các màn của đội bạn (Club Finances, Medical Centre, Pre-Match, Post-Match, nói chuyện với cầu thủ). Bắt đầu save mới hay quay lại save cũ đều tự chuyển; dữ liệu mỗi đội được cất riêng.',
+      saves.length ? 'Đã lưu riêng: ' + saves.map(esc).join(', ') : null,
+      '<button onclick="UI.forget()">Đổi CLB (nhận nhầm / save mới)</button> <span class="muted">→ rồi mở Club Finances và bấm 📷</span>'
+    ].filter(Boolean) }) + cardHtml({ h: 'Đã ghi nhớ', tone: 'info', items: [
+      'Cầu thủ đội bạn: ' + FM.ourPlayers().length + ' · tổng cộng: ' + Object.keys(s.players).length,
       'Vai trò đã học từ game: ' + Object.keys(s.roles || {}).length
     ] }) + '<div class="card"><h3>Nhật ký</h3><div class="log">' + (s.log || []).slice(0, 15).map(function (l) {
       return new Date(l.t).toLocaleTimeString('vi-VN') + ' — ' + esc(l.m);
@@ -174,6 +179,7 @@ th{color:var(--mut);font-weight:500}
       var p = FM.load().players[k]; if (!p) return;
       last = { id: 'profile', screen: 'Hồ sơ đã lưu', title: p.name, cards: FM.profileCards(p) }; UI.tab('screen');
     },
+    forget: function () { FM.forgetClub(); last = null; render(); call('toast', 'Mở Club Finances và bấm 📷 để app nhận CLB'); },
     reset: function () {
       if (!UI._arm) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }
       if (Date.now() - UI._arm > 3000) { UI._arm = Date.now(); call('toast', 'Bấm lần nữa trong 3 giây để xoá'); return; }
